@@ -3,6 +3,31 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0]
+
+The statusline no longer re-reads the whole transcript on every refresh. With a
+544 MB session that was 544 MB of reading and 1.6-2.5 s every two seconds, per
+open session; now an unchanged transcript costs nothing, at about 16 ms per run.
+
+### Changed
+- **Transcript is read incrementally.** A per-session state file in
+  `$XDG_RUNTIME_DIR/claude-statusline/` remembers the offset, so only appended
+  bytes are scanned. The first scan is chunked and resumes if Claude Code
+  cancels the run; until it is done the 📡 and permission-mode segments are
+  absent.
+- **Branch and dirty flag are cached for 10 s per directory**
+  (`STATUSLINE_GIT_TTL`), and git runs with `--no-optional-locks`.
+- The `minimal` profile no longer counts API calls it does not show.
+- Repeatedly failing scans are paused (`STATUSLINE_FULLSCAN_MIN_INTERVAL`,
+  `STATUSLINE_FULLSCAN_MAX_MB`) instead of falling back to full reads.
+
+### Fixed
+- The permission mode no longer disappears for a moment while a new mode line is
+  being written right after another one.
+
+### Added
+- `tests/run.sh` and `tools/measure.sh`.
+
 ## [0.5.1]
 
 ### Changed

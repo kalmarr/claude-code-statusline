@@ -283,6 +283,9 @@ Toggled by prepending them to the `command` in `~/.claude/settings.json`.
 |--------|--------|---------|--------|
 | `STATUSLINE_LAYOUT` | `1` / `2` | `1` | Single line vs. two lines |
 | `STATUSLINE_PROFILE` | `minimal` / `standard` / `full` | `full` | How many fields to show |
+| `STATUSLINE_GIT_TTL` | seconds | `10` | How long the branch and dirty flag are reused per directory; `0` queries git on every refresh |
+| `STATUSLINE_FULLSCAN_MIN_INTERVAL` | seconds | `300` | Pause after transcript scans that repeatedly fail to finish |
+| `STATUSLINE_FULLSCAN_MAX_MB` | MB | `100` | Largest transcript scanned from zero when only the fallback state directory is writable |
 | `DEBUG` | `0` / `1` | `0` | When `1`, saves the raw stdin JSON to `~/.claude/debug_status.json` on every update |
 
 ### `statusLine` settings.json fields
@@ -383,14 +386,18 @@ Claude Code  ── pipes JSON on stdin ──▶  statusline.sh
 
 **One `jq` call.** All stdin fields are extracted in a single `jq -r` invocation using `@sh` quoting, then `eval`'d into shell variables. `@sh` shell-quotes every interpolated value, so even though stdin is untrusted, the `eval` is injection-safe.
 
-**Why it reads the transcript.** The stdin JSON does not expose the **permission mode** or the **API call count**. The script tails the session transcript JSONL (`transcript_path`) for:
+**Why it reads the transcript.** The stdin JSON does not expose the **permission mode** or the **API call count**. The script reads the session transcript JSONL (`transcript_path`) for:
 
 - the last `{"type":"permission-mode","permissionMode":"..."}` entry → permission mode
 - the count of `"type":"assistant"` entries → API call count
 
 Fast mode, effort level, prompt-cache stats and the open PR all come straight from stdin (`fast_mode`, `effort.level`, `prompt_cache`, `pr`) — no transcript parsing needed.
 
-**Refresh triggers.** The bar re-renders after each assistant message, on a permission-mode or vim-mode change, and every `refreshInterval` seconds. Each run does a couple of `tac | grep` reads over the transcript plus `git` calls — cheap, but it does run on the timer, so keep `refreshInterval` at 2s or higher.
+**Refresh triggers.** The bar re-renders after each assistant message, on a permission-mode or vim-mode change, and every `refreshInterval` seconds. If a newer update arrives while the script is still running, Claude Code cancels the running one.
+
+**Incremental reading.** Transcripts grow to hundreds of megabytes, so the script never re-reads them. A small state file per session remembers how far the transcript was read; an unchanged transcript costs no reading at all, a grown one only the new bytes. The first refresh of a session reads the file once, in chunks, saving its progress so that a cancelled run resumes where it stopped; the API count and the permission mode are left out until it is done. The branch and dirty flag are cached per directory for `STATUSLINE_GIT_TTL` seconds.
+
+State lives in `$XDG_RUNTIME_DIR/claude-statusline/` (or `/tmp/claude-statusline-<uid>/`), holds counters and offsets but no transcript content, and is removed after 24 idle hours. If neither location is writable, the two transcript segments are omitted instead of re-reading the file every time.
 
 ### stdin JSON fields used
 
@@ -498,6 +505,14 @@ The script is organized into clearly-commented sections: a single `jq` extractio
 2. Compute its display string (gate it by profile if needed).
 3. Append it to the relevant output branch(es) with the `[ -n "$x" ] && output="${output} │ ${x}"` pattern.
 4. Document it in the **What it shows**, **Icons & Logic**, and **Segment visibility matrix** tables.
+
+### Tests
+
+```bash
+tests/run.sh               # compares the output byte for byte with v0.5.1, about 10 s
+BIG_MB=500 tests/run.sh    # also measures a 500 MB transcript
+tools/measure.sh before    # Linux: 5-minute system load measurement, for before/after comparison
+```
 
 ### Pull requests
 
@@ -956,7 +971,7 @@ Claude Code  ── JSON a stdin-en ──▶  statusline.sh
 
 A fast mode, az effort szint, a prompt-cache statisztika es a nyitott PR kozvetlenul a stdin-rol jon (`fast_mode`, `effort.level`, `prompt_cache`, `pr`) — ezekhez nem kell transcript-olvasas.
 
-**Frissitesi triggerek.** A bar ujrarenderel minden asszisztens uzenet utan, permission-mode vagy vim-mode valtaskor, es `refreshInterval` masodpercenkent. Minden futas par `tac | grep` olvasas a transcripten plusz `git` hivasok — olcso, de fut a timeren is, igy tartsd a `refreshInterval`-t 2 mp-en vagy folotte.
+**Frissitesi triggerek.** A bar ujrarenderel minden asszisztens uzenet utan, permission-mode vagy vim-mode valtaskor, es `refreshInterval` masodpercenkent. Ha kozben ujabb frissites erkezik, a Claude Code megszakitja a meg futo szkriptet. A szkript a transcriptnek csak az uj reszet olvassa: munkamenetenkent egy kis allapotfajl (`$XDG_RUNTIME_DIR/claude-statusline/`) jegyzi meg, meddig jutott. Valtozatlan transcriptnel nincs olvasas; az elso, teljes olvasas darabokban halad, es a vegeig az API-szam es a permission mode nem latszik. A git-allapot konyvtarankent 10 mp-ig (`STATUSLINE_GIT_TTL`) ujrahasznosul.
 
 ## Ikonok es logika
 

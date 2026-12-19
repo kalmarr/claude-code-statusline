@@ -15,13 +15,18 @@
 #                                   prompt_cache, pr (default)
 #   STATUSLINE_LAYOUT=1           Single line (default)
 #   STATUSLINE_LAYOUT=2           Two lines: identity row + metrics row
+#   STATUSLINE_GIT_TTL=10         Seconds to reuse the branch/dirty flag per directory (0 = off)
+#   STATUSLINE_FULLSCAN_MIN_INTERVAL=300
+#                                 Minimum seconds between transcript scans that keep failing
+#   STATUSLINE_FULLSCAN_MAX_MB=100
+#                                 Largest transcript scanned from zero in the fallback state dir
 #
 # CLI: statusline.sh --version    Print the deployed script version and exit
 
 # Force C locale for consistent number formatting
 export LC_ALL=C
 
-STATUSLINE_VERSION="0.5.1"
+STATUSLINE_VERSION="0.6.0"
 
 # --version: print version and exit — must run before reading stdin,
 # so it works from a plain shell without piped input.
@@ -55,6 +60,7 @@ eval "$(echo "$data" | jq -r '
   @sh "ctx_size=\(.context_window.context_window_size // 200000)",
   @sh "cwd=\(.workspace.current_dir // "")",
   @sh "transcript=\(.transcript_path // "")",
+  @sh "session_id=\(.session_id // "")",
   @sh "output_style=\(.output_style.name // "default")",
   @sh "agent_name=\(.agent.name // "")",
   @sh "session_name=\(.session_name // "")",
@@ -173,19 +179,250 @@ else
     duration_str="⏱ ${total_secs}s"
 fi
 
+# === STATE DIRECTORY ===
+# Small per-session and per-directory cache files, so that a refresh costs the
+# same whether the transcript is 5 MB or 500 MB. Holds counters and offsets
+# only, never transcript content. Preferred location is the per-user tmpfs.
+printf -v now_ts '%(%s)T' -1 2>/dev/null
+[ -z "$now_ts" ] && now_ts=$(date +%s)
+uint_or() { case "$1" in ''|*[!0-9]*) REPLY=$2 ;; *) REPLY=$1 ;; esac; }
+uint_or "${STATUSLINE_GIT_TTL:-}" 10;                 git_ttl=$REPLY
+uint_or "${STATUSLINE_FULLSCAN_MIN_INTERVAL:-}" 300;  scan_interval=$REPLY
+uint_or "${STATUSLINE_FULLSCAN_MAX_MB:-}" 100;        scan_max=$((REPLY * 1048576))
+
+# Accept only a real directory we own: the fallback lives in world-writable /tmp.
+usable_dir() {
+    [ -d "$1" ] || mkdir -m 700 "$1" 2>/dev/null
+    [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] || return 1
+    { : > "$1/.probe"; } 2>/dev/null
+}
+state_dir=""
+state_fallback=0
+state_tmp="${STATUSLINE_TMPDIR:-/tmp}/claude-statusline-${UID}"
+if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+    if usable_dir "$XDG_RUNTIME_DIR/claude-statusline"; then
+        state_dir="$XDG_RUNTIME_DIR/claude-statusline"
+    elif usable_dir "$state_tmp"; then
+        state_dir="$state_tmp"; state_fallback=1
+    fi
+elif usable_dir "$state_tmp"; then
+    state_dir="$state_tmp"
+fi
+
+# write_state FILE TEXT: atomic replace; fails quietly
+write_state() {
+    { printf '%s\n' "$2" > "$1.$$"; } 2>/dev/null && mv -f "$1.$$" "$1" 2>/dev/null && return 0
+    rm -f "$1.$$" 2>/dev/null
+    return 1
+}
+
+# Non-blocking lock on fd 9, released when the process ends. Without flock the
+# refresh goes on unlocked: every state file is consistent in itself, so the
+# worst case is repeating a little work.
+try_lock() {
+    command -v flock >/dev/null 2>&1 || return 0
+    { exec 9> "$1"; } 2>/dev/null || return 0
+    flock "${@:2}" 9 2>/dev/null
+}
+
+# Drop the state of ended sessions: at most hourly, own files only, 24h idle.
+cleanup_state() {
+    local last=""
+    { read -r last < "$state_dir/.cleanup"; } 2>/dev/null
+    uint_or "$last" 0
+    [ $((now_ts - REPLY)) -lt 3600 ] && return
+    write_state "$state_dir/.cleanup" "$now_ts" || return
+    find "$state_dir" -maxdepth 1 -type f \( -name 's-*' -o -name 'm-*' -o -name 'g-*' \) \
+        -mmin +1440 -delete >/dev/null 2>&1
+}
+[ -n "$state_dir" ] && cleanup_state
+
 # === TRANSCRIPT DATA (API calls + Permission mode) ===
+# Both values come from the transcript, read incrementally: the state records
+# how far it has been read, and only the bytes appended since are scanned.
+#   offset      end of the last complete line already counted
+#   size        file size at that scan; same size and inode = nothing to read
+#   tail_*      contribution of an unterminated last line, shown but not counted
+#               into api_count, so the finished line is counted exactly once
+#   complete    0 while the first scan is still under way
+# Modes: "." = none seen, "-" = present but not displayable.
+SCAN_CHUNK=$((32 * 1048576))
+SCAN_AWK='
+function mode_of(line,   c, p, q, v, m) {
+    while ((p = index(line, K)) > 0) {
+        line = substr(line, p + length(K)); q = index(line, "\"")
+        v = q ? substr(line, 1, q - 1) : line
+        if (v != "") { c++; m = v }
+        line = q ? substr(line, q) : ""
+    }
+    return (c == 1 && m ~ /^[A-Za-z]+$/) ? m : "-"
+}
+BEGIN { A = "\"type\":\"assistant\""; K = "\"permissionMode\":\""; mode = "."; lm = "." }
+{
+    n += la; if (lm != ".") mode = lm
+    len = length($0); bytes += len + 1; la = 0; lm = "."
+    if (NR <= skip) next
+    if (count && index($0, A)) la = 1
+    if (index($0, K)) lm = mode_of($0)
+}
+END { print bytes + 0, n + 0, mode, len + 0, la + 0, lm }'
+
+st_reset() {
+    s_transcript=$transcript; s_inode=$inode; s_offset=0; s_size=0; s_api=0; s_mode=.
+    s_tail_api=0; s_tail_mode=.; s_complete=0; s_tries=0; s_scan_at=0; s_checked=0
+}
+st_load() {
+    local k v version=""
+    st_reset; s_inode=""
+    [ -f "$state_file" ] || return 1
+    while IFS='=' read -r k v; do
+        case "$k" in
+            v) version=$v ;;              transcript) s_transcript=$v ;;
+            inode) s_inode=$v ;;          offset) s_offset=$v ;;
+            size) s_size=$v ;;            api_count) s_api=$v ;;
+            perm_mode) s_mode=$v ;;       tail_count) s_tail_api=$v ;;
+            tail_mode) s_tail_mode=$v ;;  complete) s_complete=$v ;;
+            tries) s_tries=$v ;;          scan_at) s_scan_at=$v ;;
+            checked_at) s_checked=$v ;;
+        esac
+    done 2>/dev/null < "$state_file"
+    case "$version$s_inode$s_offset$s_size$s_api$s_tail_api$s_complete$s_tries$s_scan_at$s_checked" in
+        *[!0-9]*) version="" ;;
+    esac
+    [ "$version" = 1 ] && [ "$s_transcript" = "$transcript" ] && return 0
+    st_reset; s_inode=""
+    return 1
+}
+st_save() {
+    s_checked=$now_ts
+    write_state "$state_file" "v=1
+transcript=$s_transcript
+inode=$s_inode
+offset=$s_offset
+size=$s_size
+api_count=$s_api
+perm_mode=$s_mode
+tail_count=$s_tail_api
+tail_mode=$s_tail_mode
+complete=$s_complete
+tries=$s_tries
+scan_at=$s_scan_at
+checked_at=$s_checked"
+}
+st_show() {
+    [ "$s_complete" = 1 ] || return
+    api_count=$((s_api + s_tail_api))
+    perm_mode=$s_mode
+    [ "$s_tail_mode" != . ] && perm_mode=$s_tail_mode
+}
+
+# scan_range LENGTH [SKIP]: scan LENGTH bytes from s_offset and advance it to
+# the last line boundary. Fails, changing nothing, if the bytes do not add up.
+scan_range() {
+    local bytes n mode len la lm
+    read -r bytes n mode len la lm < <(
+        exec 9>&-
+        tail -c "+$((s_offset + 1))" "$transcript" 2>/dev/null | head -c "$1" 2>/dev/null |
+            awk -v count="$want_count" -v skip="${2:-0}" "$SCAN_AWK" 2>/dev/null)
+    case "$bytes$n$len$la" in ''|*[!0-9]*) return 1 ;; esac
+    s_api=$((s_api + n))
+    [ "$mode" != . ] && s_mode=$mode
+    if [ "$bytes" -eq "$1" ]; then               # ends with a newline
+        s_offset=$((s_offset + $1)); s_api=$((s_api + la))
+        [ "$lm" != . ] && s_mode=$lm
+        s_tail_api=0; s_tail_mode=.
+    elif [ "$bytes" -eq $(($1 + 1)) ]; then      # unterminated last line
+        s_offset=$((s_offset + $1 - len)); s_tail_api=$la; s_tail_mode=$lm
+    else
+        return 1
+    fi
+}
+
+transcript_stats() {
+    local size inode id key prefix=s state_file want_count=1 chunk len start end
+    id=$(stat -c '%s %i' "$transcript" 2>/dev/null || stat -f '%z %i' "$transcript" 2>/dev/null ||
+         wc -c < "$transcript" 2>/dev/null)
+    read -r size inode <<< "$id"
+    inode=${inode:-0}
+    case "$size$inode" in ''|*[!0-9]*) return ;; esac
+    # Nowhere to remember anything: skip these two segments rather than re-read
+    # the whole transcript on every refresh.
+    [ -n "$state_dir" ] || return
+
+    # The minimal profile shows the mode but not the count, and the latest mode
+    # is normally near the end of the file: no need to read all of it.
+    [ "$STATUSLINE_PROFILE" = "minimal" ] && { want_count=0; prefix=m; }
+    key=$session_id
+    case "$key" in ''|*[!A-Za-z0-9_-]*) key=$(printf '%s' "$transcript" | cksum); key="p${key// /-}" ;; esac
+    state_file="$state_dir/$prefix-$key"
+
+    st_load
+    if [ "$s_complete" = 1 ] && [ "$s_size" = "$size" ] && [ "$s_inode" = "$inode" ]; then
+        st_show
+        # Keep an idle but open session out of reach of the 24h cleanup.
+        [ $((now_ts - s_checked)) -ge 3600 ] && st_save
+        return
+    fi
+    if ! try_lock "$state_file.lock" -n; then st_show; return; fi
+    st_load     # another refresh may have just finished
+
+    # Replaced or truncated file: everything stored is void.
+    if [ "$s_inode" != "$inode" ] || [ "$size" -lt "$s_offset" ]; then st_reset; fi
+
+    if [ "$s_offset" -eq 0 ] && [ "$s_complete" != 1 ]; then
+        # Scanning from zero. The attempt is recorded before reading, so a
+        # persistent failure cannot turn into a full read on every refresh. A
+        # few retries are allowed: Claude Code cancels a running statusline
+        # whenever a newer update arrives.
+        [ "$state_fallback" = 1 ] && [ "$size" -gt "$scan_max" ] && return
+        [ $((now_ts - s_scan_at)) -ge "$scan_interval" ] && s_tries=0
+        [ "$s_tries" -ge 3 ] && return
+        [ "$s_tries" -eq 0 ] && s_scan_at=$now_ts
+        s_tries=$((s_tries + 1)); s_api=0; s_mode=.; s_tail_api=0; s_tail_mode=.
+        st_save || return
+        if [ "$want_count" = 0 ] && [ "$size" -gt 8388608 ]; then
+            s_offset=$((size - 8388608))
+            if scan_range 8388608 1 && { [ "$s_mode" != . ] || [ "$s_tail_mode" != . ]; }; then
+                s_complete=1
+            else
+                s_offset=0; s_mode=.; s_tail_mode=.
+            fi
+        fi
+    fi
+
+    # Progress is saved after every chunk, so a cancelled scan resumes where it
+    # stopped. The first total is shown only once the end has been reached.
+    chunk=$SCAN_CHUNK
+    end=0
+    [ "$s_complete" = 1 ] && [ "$s_size" = 0 ] && [ "$s_offset" -gt 0 ] && end=$size
+    [ "$end" -lt "$size" ] && { s_tail_api=0; s_tail_mode=.; }
+    while [ "$end" -lt "$size" ]; do
+        start=$s_offset
+        len=$((size - start)); [ "$len" -gt "$chunk" ] && len=$chunk
+        [ "$len" -eq 0 ] && break
+        scan_range "$len" || return
+        end=$((start + len))
+        [ "$end" -ge "$size" ] && break
+        s_tail_api=0; s_tail_mode=.
+        if [ "$s_offset" -eq "$start" ]; then chunk=$((chunk * 2)); continue; fi   # line longer than a chunk
+        st_save || return
+    done
+    s_complete=1; s_size=$size
+    st_save
+    st_show
+}
+
 api_info=""
 perm_info=""
+api_count=0
+perm_mode=""
 if [ -f "$transcript" ]; then
-    api_count=$(grep -c '"type":"assistant"' "$transcript" 2>/dev/null)
-    api_count=${api_count:-0}
+    transcript_stats
     [ "$api_count" -gt 0 ] && api_info="📡 ${api_count}"
 
-    # Permission mode: stdin JSON doesn't carry it, so read the last change
-    # from the transcript. Claude Code logs both "plan" entries and the
-    # subsequent "auto" entry after ExitPlanMode, so the tail of the file
-    # reflects the true current mode.
-    perm_mode=$(tac "$transcript" | grep -m1 -oP '"permissionMode":"\K[^"]*' 2>/dev/null)
+    # Permission mode: stdin JSON doesn't carry it, so use the last change
+    # logged in the transcript. Claude Code logs both "plan" entries and the
+    # subsequent "auto" entry after ExitPlanMode, so the last one is current.
     case "$perm_mode" in
         plan)              perm_info="\033[33m📋 PLAN\033[0m" ;;
         auto)              perm_info="\033[34m🚀 AUTO\033[0m" ;;
@@ -205,15 +442,50 @@ else
 fi
 
 # === GIT BRANCH ===
-git_info=""
-if [ -n "$cwd" ] && { [ -d "$cwd/.git" ] || git -C "$cwd" rev-parse --git-dir >/dev/null 2>&1; }; then
-    branch=$(git -C "$cwd" branch --show-current 2>/dev/null)
-    if [ -n "$branch" ]; then
-        dirty=""
-        [ -n "$(git -C "$cwd" status --porcelain 2>/dev/null)" ] && dirty="*"
-        git_info="${branch}${dirty}"
+# Cached per working directory, shared by every session open there.
+git_query() {
+    local branch dirty=""
+    git_info=""
+    if [ -d "$cwd/.git" ] || git -C "$cwd" rev-parse --git-dir >/dev/null 2>&1; then
+        branch=$(git --no-optional-locks -C "$cwd" branch --show-current 2>/dev/null)
+        if [ -n "$branch" ]; then
+            [ -n "$(git --no-optional-locks -C "$cwd" status --porcelain 2>/dev/null)" ] && dirty="*"
+            git_info="${branch}${dirty}"
+        fi
     fi
-fi
+}
+# git_cached: load the entry; returns 0 = fresh, 1 = expired, 2 = none
+git_cached() {
+    local at="" dir="" info=""
+    { IFS= read -r at; IFS= read -r dir; IFS= read -r info; } 2>/dev/null < "$git_file" || return 2
+    case "$at" in ''|*[!0-9]*) return 2 ;; esac
+    [ "$dir" = "$cwd" ] || return 2
+    git_info=$info
+    printf -v now_ts '%(%s)T' -1 2>/dev/null
+    [ $((now_ts - at)) -lt "$git_ttl" ] && [ "$at" -le "$now_ts" ]
+}
+git_segment() {
+    local git_file key rc
+    if [ -z "$state_dir" ] || [ "$git_ttl" -eq 0 ]; then git_query; return; fi
+    key=$(printf '%s' "$cwd" | cksum 2>/dev/null)
+    git_file="$state_dir/g-${key// /-}"
+    [ -f "$git_file" ] && { git_cached && return; }
+    # One query at a time per directory: others keep the expired value, or wait
+    # briefly if there is none yet.
+    if [ -n "$git_info" ]; then
+        try_lock "$git_file.lock" -n || return
+    else
+        try_lock "$git_file.lock" -w 2
+    fi
+    [ -f "$git_file" ] && { git_cached && return; }
+    git_query 9>&-
+    printf -v now_ts '%(%s)T' -1 2>/dev/null
+    write_state "$git_file" "$now_ts
+$cwd
+$git_info"
+}
+git_info=""
+[ -n "$cwd" ] && git_segment
 
 # === PROFILE-GATED EXTRAS ===
 style_info=""
@@ -243,8 +515,6 @@ rl_pct() {
 # (⟳) looks nicer but is missing from most monospace fonts and renders as tofu.
 # Prints nothing when the field is absent (older Claude Code), non-numeric, or
 # already in the past — a stale timestamp is worse than no timestamp.
-now_ts=$(printf '%(%s)T' -1 2>/dev/null)
-[ -z "$now_ts" ] && now_ts=$(date +%s)
 until_str() {
     case "$1" in ''|*[!0-9]*) return ;; esac
     local left=$(( $1 - now_ts ))
