@@ -74,7 +74,7 @@ fi
 # Build the statusLine config object
 STATUSLINE_JSON=$(jq -n \
     --arg cmd "$STATUSLINE_CMD" \
-    '{type: "command", command: $cmd, padding: 0, refreshInterval: 2}')
+    '{type: "command", command: $cmd, padding: 0, refreshInterval: 30}')
 
 # Configure settings.json
 if [ -f "$SETTINGS_FILE" ]; then

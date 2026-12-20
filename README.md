@@ -13,13 +13,13 @@ A customizable, informative status bar for the [Claude Code](https://docs.anthro
 **Single line** (default):
 
 ```
-🤖 Fable 5.1 🧠 xhigh 📋 PLAN │ $0.51 │ [████░░░░░░░░░░░░░░░░] 24% (240k/1000k) │ ⏱ 6m51s │ 📡 5 │ ♻️ 91% ↻47m │ 📊 5h:13% ↻28m 7d:25% ↻2d23h │ +12/-3 │ 🌿 main 🔀 #42 │ 📁 my-project
+🤖 Fable 5.1 🧠 xhigh │ $0.51 │ [████░░░░░░░░░░░░░░░░] 24% (240k/1000k) │ ⏱ 6m51s │ 📡 5 │ ♻️ 91% ↻47m │ 📊 5h:13% ↻28m 7d:25% ↻2d23h │ +12/-3 │ 🌿 main │ 📁 my-project
 ```
 
 **Two lines** (`STATUSLINE_LAYOUT=2`) — identity on top, metrics below:
 
 ```
-🤖 Fable 5.1 🧠 xhigh 📋 PLAN │ 🌿 main 🔀 #42 │ 📁 my-project
+🤖 Fable 5.1 🧠 xhigh │ 🌿 main │ 📁 my-project
 $0.51 │ [████░░░░░░░░░░░░░░░░] 24% (240k/1000k) │ ⏱ 6m51s │ 📡 5 │ ♻️ 91% ↻47m │ 📊 5h:13% ↻28m │ +12/-3
 ```
 
@@ -50,6 +50,9 @@ $0.51 │ [████░░░░░░░░░░░░░░░░] 24% (24
 All shots below are the real script output, rendered from the same sample
 stdin JSON — nothing is mocked up by hand.
 
+> The screenshots were taken with v0.6.0: the permission mode, PR badge and Claude
+> Code version they show were removed in 0.7.0.
+
 **Quota** — the `📊` percentages are the share **used**, and the dim `↻` says
 when each window rolls over. Below 5% left (95%+ used) the value turns blinking
 bold red, which a still image can only hint at with a glow.
@@ -58,12 +61,12 @@ bold red, which a still image can only hint at with a glow.
 
 **Feature profiles** — the same session in `minimal`, `standard` and `full`
 (default). Each step up adds segments: token detail and API count, then the
-prompt cache, rate limits, PR badge and Claude Code version.
+prompt cache and rate limits.
 
 ![Profiles: minimal, standard, full](screenshots/profiles.png)
 
 **Two-line layout** (`STATUSLINE_LAYOUT=2`) — identity (model, effort,
-permission mode, branch, PR, folder) on the first row, metrics (cost, context,
+branch, folder) on the first row, metrics (cost, context,
 duration, API calls, cache, rate limits) on the second.
 
 ![Two-line layout](screenshots/statusline-two-line.png)
@@ -83,25 +86,21 @@ an 83% five-hour rate limit in red; Haiku 4.5 at the real 200k ceiling (red
 | 🤖 Model | Current model, colored by tier — Fable/Mythos gold, Opus magenta, Sonnet blue, Haiku green (Fable 5.1, Opus 5, Sonnet 5, etc.) |
 | ⚡FAST | Fast mode active — shown only when `/fast` is on (Opus 5 / Opus 4.8) |
 | 🧠 xhigh | Reasoning effort level (`low` … `max`, follows `/effort`) — `max` red, `xhigh` magenta, `low`/`medium` dim |
-| 📋 PLAN / 🚀 AUTO / ✅ EDIT / ⚠️ YOLO | Permission mode (read from transcript — `default` is silent) |
 | 🎨 style | Output style (when not default) |
 | 🤝 agent | Active subagent name |
 | 📛 name | Custom session name (set via `--name` / `/rename`) |
 | ⚠️ 200k+ / 📚 long-ctx | Token threshold crossed: red `⚠️ 200k+` on 200k models like Haiku 4.5 (at the ceiling), cyan `📚 long-ctx` on 1M-context models — Fable 5.1/5, Opus 5/4.x, Sonnet 5/4.6 (informational) |
 | $X.XX | Session cost (API users: actual cost, Pro/Max: $0.00) |
-| [████░░] X% | Context window usage with color-coded progress bar |
-| (Xk/200k) | Token usage (used/total) |
+| [████░░] X% | Context usage relative to the auto-compact window, with color-coded progress bar |
+| (Xk/1000k) | Tokens in context / full context window |
 | ⏱ Xm | Session duration |
-| 📡 N | Number of API calls in this session |
+| 📡 N | API requests of the main conversation since the session was started or resumed |
 | ♻️ X% ↻47m | Prompt-cache hit ratio — green ≥80%, yellow ≥50%, red below, with a dim countdown to the TTL expiry; dim `♻️ cold` when the cache has expired |
 | 📊 5h:X% ↻28m 7d:Y% | Claude.ai Pro/Max rate limit **used** share — yellow at ≥60%, red at ≥80%, **blinking red at ≥95%** (under 5% of the quota left) — with a dim `↻` countdown to the window reset |
 | +X/-Y | Lines added/removed |
 | 🌿 branch | Current git branch (* = uncommitted changes) |
-| 🔀 #123 | Open pull request on the branch (`!123` for GitLab MRs) — green approved, red changes requested, dim draft |
 | 📁 folder | Current project folder |
-| 🌳 worktree | Active git worktree name |
-| ⌨ NORMAL | Vim mode when enabled |
-| ⚙ vX.Y.Z | Claude Code version (dim gray, full profile) |
+| 🌳 worktree | Active git worktree name — replaces 📁 when both names are the same |
 
 ## Colors
 
@@ -141,9 +140,9 @@ The `STATUSLINE_PROFILE` env var controls how much is shown. Default is `full`.
 
 | Profile | Includes |
 |---------|----------|
-| `minimal` | Base fields + effort + permission mode (single line by design) |
+| `minimal` | Base fields + effort (single line by design) |
 | `standard` | + fast mode, output style, agent, session name, API count, lines |
-| `full` (default) | + rate limits, prompt cache, PR badge, worktree, vim mode, 200k+ / long-ctx |
+| `full` (default) | + rate limits, prompt cache, worktree, 200k+ / long-ctx |
 
 Set it in `~/.claude/settings.json`:
 
@@ -156,7 +155,7 @@ Set it in `~/.claude/settings.json`:
 The `STATUSLINE_LAYOUT` env var controls line count:
 
 - `1` (default) — single line
-- `2` — two lines. **Row 1** (identity): model, fast mode, effort, permission mode, output style, agent, session name, git branch + PR, project folder, worktree, vim. **Row 2** (metrics): cost, context bar + tokens, duration, API count, prompt cache, rate limits, 200k+ / long-ctx, lines changed.
+- `2` — two lines. **Row 1** (identity): model, fast mode, effort, output style, agent, session name, git branch, project folder, worktree. **Row 2** (metrics): cost, context bar + tokens, duration, API count, prompt cache, rate limits, 200k+ / long-ctx, lines changed.
 
 Recommended with the `full` profile to avoid horizontal wrapping on narrow terminals. The `minimal` profile ignores this setting and stays one line by design.
 
@@ -179,7 +178,6 @@ Which segments appear in each profile. Segments also self-hide when their data i
 | 🤖 model (tier-colored) | ✅ | ✅ | ✅ |
 | ⚡FAST fast mode | ➖ | ✅ | ✅ |
 | 🧠 effort level | ✅ | ✅ | ✅ |
-| 📋/🚀/✅/⚠️ permission mode | ✅ | ✅ | ✅ |
 | 🎨 output style | ➖ | ✅ | ✅ |
 | 🤝 agent | ➖ | ✅ | ✅ |
 | 📛 session name | ➖ | ✅ | ✅ |
@@ -193,11 +191,8 @@ Which segments appear in each profile. Segments also self-hide when their data i
 | 📁 folder | ✅ | ✅ | ✅ |
 | 📊 rate limits | ➖ | ➖ | ✅ |
 | ♻️ prompt cache | ➖ | ➖ | ✅ |
-| 🔀 PR badge | ➖ | ➖ | ✅ |
 | 🌳 worktree | ➖ | ➖ | ✅ |
-| ⌨ vim mode | ➖ | ➖ | ✅ |
 | ⚠️ 200k+ / 📚 long-ctx | ➖ | ➖ | ✅ |
-| ⚙ Claude Code version | ➖ | ➖ | ✅ |
 
 ✅ = shown when data is present · ➖ = not shown in this profile
 
@@ -245,7 +240,7 @@ cp statusline.sh ~/.claude/statusline.sh
 chmod +x ~/.claude/statusline.sh
 ```
 
-2. Add to your Claude Code settings (`~/.claude/settings.json`). Recommended config — two-line layout with a 2-second refresh so Shift+Tab mode switches are reflected quickly:
+2. Add to your Claude Code settings (`~/.claude/settings.json`). Recommended config — two-line layout with a 30-second refresh. Claude Code already re-runs the script on every event; the timer only keeps the countdowns (minute resolution) and the git branch current while the session is idle:
 
 ```json
 {
@@ -253,7 +248,7 @@ chmod +x ~/.claude/statusline.sh
     "type": "command",
     "command": "STATUSLINE_LAYOUT=2 ~/.claude/statusline.sh",
     "padding": 0,
-    "refreshInterval": 2
+    "refreshInterval": 30
   }
 }
 ```
@@ -284,8 +279,6 @@ Toggled by prepending them to the `command` in `~/.claude/settings.json`.
 | `STATUSLINE_LAYOUT` | `1` / `2` | `1` | Single line vs. two lines |
 | `STATUSLINE_PROFILE` | `minimal` / `standard` / `full` | `full` | How many fields to show |
 | `STATUSLINE_GIT_TTL` | seconds | `10` | How long the branch and dirty flag are reused per directory; `0` queries git on every refresh |
-| `STATUSLINE_FULLSCAN_MIN_INTERVAL` | seconds | `300` | Pause after transcript scans that repeatedly fail to finish |
-| `STATUSLINE_FULLSCAN_MAX_MB` | MB | `100` | Largest transcript scanned from zero when only the fallback state directory is writable |
 | `DEBUG` | `0` / `1` | `0` | When `1`, saves the raw stdin JSON to `~/.claude/debug_status.json` on every update |
 
 ### `statusLine` settings.json fields
@@ -295,7 +288,7 @@ Toggled by prepending them to the `command` in `~/.claude/settings.json`.
 | `type` | string | Always `"command"` |
 | `command` | string | The shell command to run (with any env vars prepended) |
 | `padding` | integer | Horizontal padding around the bar; `0` for edge-to-edge |
-| `refreshInterval` | seconds (≥1) | Re-runs the command on a timer so Shift+Tab mode switches show without waiting for a new assistant message |
+| `refreshInterval` | seconds (≥1) | Re-runs the command on a timer, in addition to the event-driven updates; keeps countdowns and the git branch current in an idle session |
 
 ### Debug mode
 
@@ -315,31 +308,21 @@ When you toggle `/fast` in Claude Code, the statusline shows `⚡FAST` in yellow
 
 ### Effort level
 
-`🧠 xhigh` shows the live reasoning-effort level from the `effort.level` stdin field — it follows `/effort` changes mid-session and is colored by cost: `max` bold red, `xhigh` bold magenta, `high` plain, `medium`/`low` dim. Shown in every profile because it's a property of the model, like the permission mode. On Fable 5.1 / Mythos 5.1 thinking is always on and effort is the only knob that changes how hard the model works, so this is the badge to watch there. Absent on models that don't support the effort parameter (Claude Code omits the field).
+`🧠 xhigh` shows the live reasoning-effort level from the `effort.level` stdin field — it follows `/effort` changes mid-session and is colored by cost: `max` bold red, `xhigh` bold magenta, `high` plain, `medium`/`low` dim. Shown in every profile because it's a property of the model. On Fable 5.1 / Mythos 5.1 thinking is always on and effort is the only knob that changes how hard the model works, so this is the badge to watch there. Absent on models that don't support the effort parameter (Claude Code omits the field).
 
 ### Prompt cache
 
 `♻️ 91%` shows the prompt-cache hit ratio of the main conversation from the `prompt_cache` stdin field: green ≥80%, yellow ≥50%, red below. A dim `↻47m` after the ratio counts down the TTL from `prompt_cache.expires_at` — that is how long you have before the next request re-writes the whole prefix. When the cache has gone cold it shows a dim `♻️ cold` instead. Only in the `full` profile, and only once at least one request has been made.
 
-### PR badge
+### Not shown on purpose
 
-`🔀 #1234` appears next to the git branch while an open pull request exists for it (`pr.number`), colored by `pr.review_state`: green `approved`, red `changes_requested`, dim `draft`, plain `pending`. GitLab merge requests use the `!` prefix (`🔀 !1234`). Only in the `full` profile; disappears once the PR merges or closes.
-
-### Permission mode indicator
-
-The Claude Code stdin JSON does **not** include the current permission mode. The statusline reads the last `{"type":"permission-mode","permissionMode":"..."}` entry from the transcript JSONL to detect the active mode:
-
-- 📋 **PLAN** (yellow) — read-only planning mode (Shift+Tab)
-- 🚀 **AUTO** (blue) — autonomous execution mode
-- ✅ **EDIT** (cyan) — auto-accept edits
-- ⚠️ **YOLO** (red) — `bypassPermissions`
-- `default` mode is silent (no icon) to keep the bar clean
-
-The bar updates after each assistant message, after a permission-mode change, and on the configured `refreshInterval` (default 2s) — so Shift+Tab mode switches are reflected within a couple of seconds even without a new assistant response.
+Claude Code's own footer, right below the statusline, already displays the permission mode, the open PR / MR and the vim insert mode. Up to 0.6.0 the statusline repeated them; since 0.7.0 every piece of information appears only once.
 
 ### Context window progress bar
 
-A 20-character progress bar (10 in the `minimal` profile) that changes color based on usage: green under 50%, yellow 50–75%, red above 75%. The `(Xk/Yk)` token count is **derived** from `used_percentage × context_window_size`, so it always stays consistent with the bar.
+A 20-character progress bar (10 in the `minimal` profile) that changes color based on usage: green under 50%, yellow 50–75%, red above 75%.
+
+The two numbers next to each other measure different things: `10% (39k/1000k)` is not a mistake. The **percentage** is relative to the auto-compact window (Claude Code 2.1.336+; 400k by default on current 1M models), so it tells how close the session is to being compacted. The **token count** is `total_input_tokens` against the model's full context window. The count is left out while it is unknown: before the first response and on old Claude Code versions.
 
 ### 1M-context awareness (Claude 5 family)
 
@@ -361,24 +344,22 @@ The percentage is the share **already used**, not what is left: `5h:13%` means 1
 
 ### Worktree & agent indicators
 
-- `🌳 name` appears when working inside a `git worktree` or a `--worktree` session.
+- `🌳 name` appears when working inside a `git worktree` or a `--worktree` session. It takes the place of `📁 folder` when the two names are the same (full profile).
 - `🤝 name` shows the active subagent when one is running.
 - `📛 name` shows a custom session name set via `--name` or `/rename`.
 - `🎨 name` shows the output style when it's not `default`.
-- `⌨ NORMAL` / `⌨ INSERT` appears when vim mode is enabled.
 
 ## How it works (architecture)
 
-Claude Code runs the `statusLine.command` on **every status update** and pipes a JSON object to its **stdin**. The script reads that JSON, gathers a few extra facts the JSON doesn't carry, and prints one (or two) ANSI-colored lines.
+Claude Code runs the `statusLine.command` on **every status update** and pipes a JSON object to its **stdin**. The script reads that JSON, adds the git branch, and prints one (or two) ANSI-colored lines.
 
 ```
 Claude Code  ── pipes JSON on stdin ──▶  statusline.sh
                                               │
    1. data=$(cat)                  read entire stdin into $data
    2. one jq call                  extract model, cost, ctx %, sizes, dirs, flags …
-   3. read transcript JSONL        permission mode, API call count
-   4. compute locally              git branch + dirty flag, duration, colors, bar
-   5. assemble per profile/layout  build the ANSI string(s)
+   3. compute locally              git branch + dirty flag, duration, colors, bar
+   4. assemble per profile/layout  build the ANSI string(s)
                                               │
                                               ▼
                                    status bar line(s) ──▶ rendered by Claude Code
@@ -386,18 +367,11 @@ Claude Code  ── pipes JSON on stdin ──▶  statusline.sh
 
 **One `jq` call.** All stdin fields are extracted in a single `jq -r` invocation using `@sh` quoting, then `eval`'d into shell variables. `@sh` shell-quotes every interpolated value, so even though stdin is untrusted, the `eval` is injection-safe.
 
-**Why it reads the transcript.** The stdin JSON does not expose the **permission mode** or the **API call count**. The script reads the session transcript JSONL (`transcript_path`) for:
+**No transcript access.** Everything except the git state comes from stdin; the session transcript is never opened, so its size doesn't matter.
 
-- the last `{"type":"permission-mode","permissionMode":"..."}` entry → permission mode
-- the count of `"type":"assistant"` entries → API call count
+**Refresh triggers.** The bar re-renders after each assistant message, after `/compact`, when a rate-limit window or the prompt cache expires, and every `refreshInterval` seconds. If a newer update arrives while the script is still running, Claude Code cancels the running one.
 
-Fast mode, effort level, prompt-cache stats and the open PR all come straight from stdin (`fast_mode`, `effort.level`, `prompt_cache`, `pr`) — no transcript parsing needed.
-
-**Refresh triggers.** The bar re-renders after each assistant message, on a permission-mode or vim-mode change, and every `refreshInterval` seconds. If a newer update arrives while the script is still running, Claude Code cancels the running one.
-
-**Incremental reading.** Transcripts grow to hundreds of megabytes, so the script never re-reads them. A small state file per session remembers how far the transcript was read; an unchanged transcript costs no reading at all, a grown one only the new bytes. The first refresh of a session reads the file once, in chunks, saving its progress so that a cancelled run resumes where it stopped; the API count and the permission mode are left out until it is done. The branch and dirty flag are cached per directory for `STATUSLINE_GIT_TTL` seconds.
-
-State lives in `$XDG_RUNTIME_DIR/claude-statusline/` (or `/tmp/claude-statusline-<uid>/`), holds counters and offsets but no transcript content, and is removed after 24 idle hours. If neither location is writable, the two transcript segments are omitted instead of re-reading the file every time.
+**Git cache.** The branch and dirty flag are cached per directory for `STATUSLINE_GIT_TTL` seconds in `$XDG_RUNTIME_DIR/claude-statusline/` (or `/tmp/claude-statusline-<uid>/`). Entries idle for 24 hours are removed, as are the per-session state files left behind by 0.6.0. If neither location is writable, git is queried on every refresh.
 
 ### stdin JSON fields used
 
@@ -405,13 +379,12 @@ State lives in `$XDG_RUNTIME_DIR/claude-statusline/` (or `/tmp/claude-statusline
 - `model.id` — model ID (e.g. `claude-fable-5-1`) — fallback for tier detection
 - `fast_mode` — whether `/fast` is on (`⚡FAST`)
 - `effort.level` — live reasoning effort `low`/`medium`/`high`/`xhigh`/`max` (`🧠`); absent when unsupported
-- `prompt_cache.{warm,hit_ratio,requests,expires_at}` — main-conversation cache stats and TTL countdown (`♻️`)
-- `pr.{number,review_state,kind}` — open PR / MR on the current branch (`🔀`)
-- `version` — Claude Code version (shown as `⚙ vX.Y.Z` in the full profile)
+- `prompt_cache.{warm,hit_ratio,requests,expires_at}` — main-conversation cache stats, TTL countdown (`♻️`) and API request count (`📡`)
 - `cost.total_cost_usd` — session cost
 - `cost.total_duration_ms` — session duration
 - `cost.total_lines_added` / `cost.total_lines_removed` — code changes
-- `context_window.used_percentage` — context usage % (float — floored with `jq | floor`)
+- `context_window.used_percentage` — context usage %, relative to the auto-compact window (floored)
+- `context_window.total_input_tokens` — tokens currently in the context
 - `context_window.context_window_size` — max context tokens (200k default, 1M for extended-context models)
 - `exceeds_200k_tokens` — whether the session crossed 200k tokens
 - `rate_limits.{five_hour,seven_day}.{used_percentage,resets_at}` — Pro/Max rate-limit usage and window reset (`📊`)
@@ -420,8 +393,6 @@ State lives in `$XDG_RUNTIME_DIR/claude-statusline/` (or `/tmp/claude-statusline
 - `session_name` — custom name set via `--name` / `/rename`
 - `workspace.current_dir` / `workspace.git_worktree` — working dir and worktree
 - `worktree.{name,path,branch}` — active worktree info (in `--worktree` sessions)
-- `vim.mode` — vim editor mode
-- `transcript_path` — path to the session transcript (JSONL)
 
 ## Icons & Logic
 
@@ -430,25 +401,21 @@ State lives in `$XDG_RUNTIME_DIR/claude-statusline/` (or `/tmp/claude-statusline
 | 🤖 | Model name | `model.display_name` from Claude Code JSON input — colored by tier: Fable/Mythos = gold (frontier), Opus = magenta (premium), Sonnet = blue, Haiku = green |
 | ⚡FAST | Fast mode active (yellow) | `fast_mode` stdin field — shown only when `true` (Opus 5 / Opus 4.8) |
 | 🧠 level | Reasoning effort | `effort.level` — `max` bold red, `xhigh` bold magenta, `high` plain, `medium`/`low` dim; absent when the model has no effort parameter |
-| 📋 PLAN / 🚀 AUTO / ✅ EDIT / ⚠️ YOLO | Permission mode | Reads last `{"type":"permission-mode","permissionMode":"..."}` entry in transcript JSONL; `default` is silent |
 | 🎨 style | Output style | `output_style.name` — shown only when ≠ `default` (standard/full profile) |
 | 🤝 agent | Active subagent | `agent.name` — present only during `--agent` sessions (standard/full profile) |
 | 📛 name | Custom session name | `session_name` — shown only when set via `--name` / `/rename` (standard/full profile) |
 | ⚠️ 200k+ / 📚 long-ctx | Over 200k tokens | `exceeds_200k_tokens` — red `⚠️ 200k+` when `context_window_size` ≤ 200k (at the ceiling), cyan `📚 long-ctx` when > 200k like the 1M Claude 5 models (informational); full profile |
 | $X.XX | Session cost | `cost.total_cost_usd` — actual API cost (Pro/Max users see $0.00) |
 | [████░░] X% | Context window usage | `context_window.used_percentage` — 20-char progress bar, color-coded: 🟢 <50%, 🟡 50-75%, 🔴 >75% |
-| (Xk/Xk) | Tokens used/total | Derived from `used_percentage * context_window_size` / `context_window_size` |
+| (Xk/Xk) | Tokens used/total | `context_window.total_input_tokens` / `context_window_size`, rounded to k; absent while unknown |
 | ⏱ | Session duration | `cost.total_duration_ms` — auto-formats: Xs, XmXs, or XhXm |
-| 📡 N | API call count | Counts `"type":"assistant"` entries in transcript JSONL |
+| 📡 N | API call count | `prompt_cache.requests` — restarts from zero when a session is resumed; subagent requests not included |
 | ♻️ X% ↻ / cold | Prompt cache | `prompt_cache.hit_ratio` × 100 — 🟢 ≥80%, 🟡 ≥50%, 🔴 below; dim `↻` = TTL left from `expires_at`; dim `cold` when `prompt_cache.warm` is false (full profile) |
 | 📊 5h:X% ↻ 7d:Y% ↻ | Rate limits | `rate_limits.five_hour` / `rate_limits.seven_day` — used share, Pro/Max only, per-value coloring: 🟡 ≥60%, 🔴 ≥80%, 🔴✨ blinking ≥95%; dim `↻` = time to `resets_at` (full profile) |
 | +X/-Y | Lines changed | `cost.total_lines_added` / `cost.total_lines_removed` — green/red colored |
 | 🌿 | Git branch | `git branch --show-current` in workspace dir, `*` suffix = uncommitted changes |
-| 🔀 #N / !N | Open PR / MR | `pr.number` (+ `pr.kind` = `mr` → `!`), colored by `pr.review_state`: 🟢 approved, 🔴 changes_requested, dim draft (full profile) |
 | 📁 | Project folder | `basename` of `workspace.current_dir` |
 | 🌳 | Git worktree | `worktree.name` or `workspace.git_worktree` (full profile) |
-| ⌨ | Vim mode | `vim.mode` — `NORMAL` / `INSERT` (full profile) |
-| ⚙ vX.Y.Z | Claude Code version | `version` from the JSON input — dim gray (full profile) |
 | │ | Separator | Visual divider between sections |
 
 ## Customization
@@ -471,7 +438,7 @@ The script carries its own version and answers without stdin — handy when it's
 
 ```bash
 ~/.claude/statusline.sh --version
-# claude-code-statusline v0.4.0
+# claude-code-statusline v0.7.0
 ```
 
 Compare with the repo's `statusline.sh` (or the [Changelog](#changelog)) to see if a deployed copy is stale.
@@ -481,7 +448,7 @@ Compare with the repo's `statusline.sh` (or the [Changelog](#changelog)) to see 
 The script reads a single JSON object on stdin, so you can feed it sample input directly:
 
 ```bash
-echo '{"model":{"display_name":"Fable 5.1","id":"claude-fable-5-1"},"effort":{"level":"xhigh"},"fast_mode":false,"prompt_cache":{"warm":true,"hit_ratio":0.91,"requests":14},"pr":{"number":42,"review_state":"approved"},"context_window":{"used_percentage":25,"context_window_size":1000000},"exceeds_200k_tokens":true,"cost":{"total_cost_usd":1.2},"workspace":{"current_dir":"'"$PWD"'"}}' \
+echo '{"model":{"display_name":"Fable 5.1","id":"claude-fable-5-1"},"effort":{"level":"xhigh"},"fast_mode":false,"prompt_cache":{"warm":true,"hit_ratio":0.91,"requests":14},"context_window":{"used_percentage":60,"total_input_tokens":240000,"context_window_size":1000000},"exceeds_200k_tokens":true,"cost":{"total_cost_usd":1.2},"workspace":{"current_dir":"'"$PWD"'"}}' \
   | STATUSLINE_LAYOUT=2 STATUSLINE_PROFILE=full ./statusline.sh
 ```
 
@@ -497,7 +464,7 @@ cat ~/.claude/debug_status.json | jq .
 
 ### Code layout (`statusline.sh`)
 
-The script is organized into clearly-commented sections: a single `jq` extraction block, then per-feature blocks (model tier color, context window, duration, transcript data, lines, git), profile-gated extras, and finally the output-assembly block with three branches (`minimal`, two-line, single-line).
+The script is organized into clearly-commented sections: a single `jq` extraction block, then per-feature blocks (model tier color, context window, duration, API calls, lines, git), profile-gated extras, and finally the output-assembly block with three branches (`minimal`, two-line, single-line).
 
 ### Adding a segment
 
@@ -509,8 +476,8 @@ The script is organized into clearly-commented sections: a single `jq` extractio
 ### Tests
 
 ```bash
-tests/run.sh               # compares the output byte for byte with v0.5.1, about 10 s
-BIG_MB=500 tests/run.sh    # also measures a 500 MB transcript
+tests/run.sh               # compares unchanged segments byte for byte with v0.6.0, a few seconds
+LIMIT_MS=30 tests/run.sh   # also fails if a refresh takes longer than that
 tools/measure.sh before    # Linux: 5-minute system load measurement, for before/after comparison
 ```
 
@@ -534,9 +501,11 @@ Keep changes POSIX-friendly where possible, run `bash -n statusline.sh` before c
 
 **How do I hide a segment?** — Switch to a smaller profile (`STATUSLINE_PROFILE=minimal`/`standard`), or edit the output-assembly block in `statusline.sh`.
 
-**Does it slow Claude Code down?** — No noticeable impact. Each run is a couple of `grep`/`git` calls. With `refreshInterval: 2` it runs about every 2 seconds.
+**Does it slow Claude Code down?** — No noticeable impact. Each run is one `jq` call plus a cached git query, about 15 ms.
 
-**Permission mode lags after Shift+Tab** — Add `"refreshInterval": 2` to your `statusLine` config (the recommended install does this). See Troubleshooting.
+**Where did the permission mode, PR, vim mode and version go?** — Removed in 0.7.0. Claude Code's own footer shows the first three; the version is static (`claude --version`).
+
+**Why did the `📡` count drop?** — Up to 0.6.0 it counted transcript lines, and one response is stored as several lines. It is now the number of API requests reported by Claude Code, which restarts from zero when a session is resumed.
 
 ## Troubleshooting
 
@@ -560,12 +529,7 @@ Keep changes POSIX-friendly where possible, run `bash -n statusline.sh` before c
 ### Fast mode not detected
 - `/fast` only exists on Opus 5 and Opus 4.8 — on Fable, Mythos, Sonnet and Haiku the badge never appears, by design
 - The badge reads the `fast_mode` stdin field; on an old Claude Code without it, run `DEBUG=1 claude` and check `~/.claude/debug_status.json`
-- The bar re-renders on the next refresh tick (`refreshInterval`), so allow a couple of seconds after toggling
-
-### Permission mode doesn't refresh after Shift+Tab
-- Claude Code re-runs the statusline only after each assistant message, permission-mode change, or vim-mode toggle
-- Add `"refreshInterval": 2` to your `statusLine` config so the bar refreshes every 2 seconds (the recommended default install does this)
-- If still stuck, verify `transcript_path` points to a readable file (`DEBUG=1 claude`)
+- The bar re-renders with the next message or refresh tick (`refreshInterval`), so the badge can lag up to 30 seconds after toggling
 
 ## Uninstall
 
@@ -592,13 +556,13 @@ Testreszabhato, informativ status bar a [Claude Code](https://docs.anthropic.com
 **Egysoros** (alapertelmezett):
 
 ```
-🤖 Fable 5.1 🧠 xhigh 📋 PLAN │ $0.51 │ [████░░░░░░░░░░░░░░░░] 24% (240k/1000k) │ ⏱ 6m51s │ 📡 5 │ ♻️ 91% ↻47m │ 📊 5h:13% ↻28m 7d:25% ↻2d23h │ +12/-3 │ 🌿 main 🔀 #42 │ 📁 my-project
+🤖 Fable 5.1 🧠 xhigh │ $0.51 │ [████░░░░░░░░░░░░░░░░] 24% (240k/1000k) │ ⏱ 6m51s │ 📡 5 │ ♻️ 91% ↻47m │ 📊 5h:13% ↻28m 7d:25% ↻2d23h │ +12/-3 │ 🌿 main │ 📁 my-project
 ```
 
 **Ketsoros** (`STATUSLINE_LAYOUT=2`) — identitas felul, metrikak alul:
 
 ```
-🤖 Fable 5.1 🧠 xhigh 📋 PLAN │ 🌿 main 🔀 #42 │ 📁 my-project
+🤖 Fable 5.1 🧠 xhigh │ 🌿 main │ 📁 my-project
 $0.51 │ [████░░░░░░░░░░░░░░░░] 24% (240k/1000k) │ ⏱ 6m51s │ 📡 5 │ ♻️ 91% ↻47m │ 📊 5h:13% ↻28m │ +12/-3
 ```
 
@@ -629,6 +593,9 @@ $0.51 │ [████░░░░░░░░░░░░░░░░] 24% (24
 Minden kep a script valodi kimenete, ugyanabbol a minta stdin JSON-bol
 rendelve — semmi nincs kezzel osszerakva.
 
+> A kepek a v0.6.0-val keszultek: a rajtuk lathato permission mode, PR jelzo es
+> Claude Code verzio a 0.7.0-ban kikerult.
+
 **Keret** — a `📊` szazalekok az **elhasznalt** reszt mutatjak, a halvany `↻`
 pedig azt, mikor fordul at az adott ablak. 5% alatti maradeknal (95%+ hasznalat)
 az ertek villogo felkover pirosra valt — ezt egy allokep csak derengessel tudja
@@ -638,13 +605,12 @@ jelezni.
 
 **Profilok** — ugyanaz a session `minimal`, `standard` es `full`
 (alapertelmezett) profilban. Minden szint ujabb szegmenseket hoz: token-reszlet
-es API-szamlalo, majd prompt cache, rate limitek, PR badge es Claude Code
-verzio.
+es API-szamlalo, majd prompt cache es rate limitek.
 
 ![Profilok: minimal, standard, full](screenshots/profiles.png)
 
 **Ketsoros elrendezes** (`STATUSLINE_LAYOUT=2`) — az elso sorban az identitas
-(modell, effort, jogosultsagi mod, branch, PR, mappa), a masodikban a metrikak
+(modell, effort, branch, mappa), a masodikban a metrikak
 (koltseg, kontextus, ido, API-hivasok, cache, rate limitek).
 
 ![Ketsoros elrendezes](screenshots/statusline-two-line.png)
@@ -664,25 +630,21 @@ a valodi 200k plafonon (piros `⚠️ 200k+`), bypass-permissions modban, worktr
 | 🤖 Model | Aktualis modell, tier szerint szinezve — Fable/Mythos arany, Opus magenta, Sonnet kek, Haiku zold (Fable 5.1, Opus 5, Sonnet 5, stb.) |
 | ⚡FAST | Fast mode aktiv — csak akkor latszik, ha a `/fast` be van kapcsolva (Opus 5 / Opus 4.8) |
 | 🧠 xhigh | Reasoning effort szint (`low` … `max`, koveti az `/effort`-ot) — `max` piros, `xhigh` magenta, `low`/`medium` halvany |
-| 📋 PLAN / 🚀 AUTO / ✅ EDIT / ⚠️ YOLO | Permission mode (transcriptbol olvasva — `default` nem latszik) |
 | 🎨 style | Output style (ha nem default) |
 | 🤝 agent | Aktiv subagent neve |
 | 📛 name | Egyedi session nev (`--name` / `/rename`) |
 | ⚠️ 200k+ / 📚 long-ctx | 200k token atlepve: piros `⚠️ 200k+` 200k modellnel mint a Haiku 4.5 (plafon), cyan `📚 long-ctx` 1M-context modellnel — Fable 5.1/5, Opus 5/4.x, Sonnet 5/4.6 (informativ) |
 | $X.XX | Session koltseg (API: tenyleges koltseg, Pro/Max: $0.00) |
-| [████░░] X% | Context ablak hasznalat szin-kodolt progress barral |
-| (Xk/200k) | Token hasznalat (felhasznalt/osszes) |
+| [████░░] X% | Context hasznalat az auto-compact ablakhoz merve, szin-kodolt progress barral |
+| (Xk/1000k) | Tokenek a contextben / teljes context ablak |
 | ⏱ Xm | Session idotartam |
-| 📡 N | API hivasok szama a sessionben |
+| 📡 N | A fo beszelgetes API keresei a session inditasa vagy folytatasa ota |
 | ♻️ X% ↻47m | Prompt-cache talalati arany — zold ≥80%, sarga ≥50%, piros alatta, halvany visszaszamlalassal a TTL lejartaig; halvany `♻️ cold`, ha a cache lejart |
 | 📊 5h:X% ↻28m 7d:Y% | Claude.ai Pro/Max rate limit **elhasznalt** aranya — sarga ≥60%, piros ≥80%, **villogo piros ≥95%** (5% alatti maradek) — halvany `↻` visszaszamlalassal az ablak nullazodasaig |
 | +X/-Y | Hozzaadott/torolt sorok |
 | 🌿 branch | Aktualis git branch (* = nem commitolt valtozasok) |
-| 🔀 #123 | Nyitott pull request a branchen (`!123` GitLab MR-nel) — zold approved, piros changes requested, halvany draft |
 | 📁 folder | Aktualis projekt mappa |
-| 🌳 worktree | Aktiv git worktree neve |
-| ⌨ NORMAL | Vim mode, ha aktiv |
-| ⚙ vX.Y.Z | Claude Code verzio (halvany szurke, full profil) |
+| 🌳 worktree | Aktiv git worktree neve — azonos nevnel a 📁 helyett |
 
 ## Szinek
 
@@ -722,9 +684,9 @@ A `STATUSLINE_PROFILE` kornyezeti valtozo szabalyozza, mennyi latszik. Alapertel
 
 | Profil | Tartalmaz |
 |--------|-----------|
-| `minimal` | Alap mezok + effort + permission mode (mindig egy soros) |
+| `minimal` | Alap mezok + effort (mindig egy soros) |
 | `standard` | + fast mode, output style, agent, session nev, API szam, sorok |
-| `full` (default) | + rate limits, prompt cache, PR jelzo, worktree, vim mode, 200k+ / long-ctx |
+| `full` (default) | + rate limits, prompt cache, worktree, 200k+ / long-ctx |
 
 Allitsd be a `~/.claude/settings.json`-ban:
 
@@ -737,7 +699,7 @@ Allitsd be a `~/.claude/settings.json`-ban:
 A `STATUSLINE_LAYOUT` kornyezeti valtozo a sorok szamat szabalyozza:
 
 - `1` (alapertelmezett) — egy sor
-- `2` — ket sor. **1. sor** (identitas): modell, fast mode, effort, permission mode, output style, agent, session nev, git branch + PR, projekt mappa, worktree, vim. **2. sor** (metrikak): koltseg, context bar + tokenek, duration, API szam, prompt cache, rate limits, 200k+ / long-ctx, sorok valtozasa.
+- `2` — ket sor. **1. sor** (identitas): modell, fast mode, effort, output style, agent, session nev, git branch, projekt mappa, worktree. **2. sor** (metrikak): koltseg, context bar + tokenek, duration, API szam, prompt cache, rate limits, 200k+ / long-ctx, sorok valtozasa.
 
 Ajanlott a `full` profillal, hogy ne csusszon le a bar keskeny terminalon. A `minimal` profil figyelmen kivul hagyja ezt a beallitast (mindig egy soros marad).
 
@@ -760,7 +722,6 @@ Melyik szegmens melyik profilban jelenik meg. A szegmensek akkor is elrejtoznek,
 | 🤖 modell (tier-szin) | ✅ | ✅ | ✅ |
 | ⚡FAST fast mode | ➖ | ✅ | ✅ |
 | 🧠 effort szint | ✅ | ✅ | ✅ |
-| 📋/🚀/✅/⚠️ permission mode | ✅ | ✅ | ✅ |
 | 🎨 output style | ➖ | ✅ | ✅ |
 | 🤝 agent | ➖ | ✅ | ✅ |
 | 📛 session nev | ➖ | ✅ | ✅ |
@@ -774,11 +735,8 @@ Melyik szegmens melyik profilban jelenik meg. A szegmensek akkor is elrejtoznek,
 | 📁 mappa | ✅ | ✅ | ✅ |
 | 📊 rate limits | ➖ | ➖ | ✅ |
 | ♻️ prompt cache | ➖ | ➖ | ✅ |
-| 🔀 PR jelzo | ➖ | ➖ | ✅ |
 | 🌳 worktree | ➖ | ➖ | ✅ |
-| ⌨ vim mode | ➖ | ➖ | ✅ |
 | ⚠️ 200k+ / 📚 long-ctx | ➖ | ➖ | ✅ |
-| ⚙ Claude Code verzio | ➖ | ➖ | ✅ |
 
 ✅ = megjelenik, ha van adat · ➖ = ebben a profilban nem latszik
 
@@ -826,7 +784,7 @@ cp statusline.sh ~/.claude/statusline.sh
 chmod +x ~/.claude/statusline.sh
 ```
 
-2. Add hozza a Claude Code beallitasokhoz (`~/.claude/settings.json`). Ajanlott: ketsoros elrendezes 2 mp-es frissitessel, igy a Shift+Tab modvaltas gyorsan latszik:
+2. Add hozza a Claude Code beallitasokhoz (`~/.claude/settings.json`). Ajanlott: ketsoros elrendezes 30 mp-es frissitessel. A Claude Code minden esemenykor ugyis ujrafuttatja a scriptet; az idozito csak a (perc felbontasu) visszaszamlalokat es a git branchet tartja frissen tetlen sessionben:
 
 ```json
 {
@@ -834,7 +792,7 @@ chmod +x ~/.claude/statusline.sh
     "type": "command",
     "command": "STATUSLINE_LAYOUT=2 ~/.claude/statusline.sh",
     "padding": 0,
-    "refreshInterval": 2
+    "refreshInterval": 30
   }
 }
 ```
@@ -873,7 +831,7 @@ A `command` ele toldva a `~/.claude/settings.json`-ban.
 | `type` | string | Mindig `"command"` |
 | `command` | string | A futtatando parancs (env-valtozokkal elotoldva) |
 | `padding` | egesz | Vizszintes margo; `0` a szelig |
-| `refreshInterval` | mp (≥1) | Ido alapjan ujrafuttat, igy a Shift+Tab modvaltas uj asszisztens valasz nelkul is latszik |
+| `refreshInterval` | mp (≥1) | Az esemenyek mellett ido alapjan is ujrafuttat; tetlen sessionben frissen tartja a visszaszamlalokat es a git branchet |
 
 ### Debug mod
 
@@ -893,31 +851,21 @@ A `/fast` valtaskor a statusline `⚡FAST`-ot mutat sargaban a modellnev mellett
 
 ### Effort szint
 
-A `🧠 xhigh` az elo reasoning-effort szintet mutatja az `effort.level` stdin mezobol — koveti a session kozbeni `/effort` valtasokat, es koltseg szerint szinezett: `max` felkover piros, `xhigh` felkover magenta, `high` sima, `medium`/`low` halvany. Minden profilban latszik, mert a modell tulajdonsaga, mint a permission mode. Fable 5.1 / Mythos 5.1 modellen a thinking mindig be van kapcsolva, es az effort az egyetlen kar, ami befolyasolja, mennyit dolgozik a modell — ott ezt a jelzot erdemes figyelni. Olyan modellen, ami nem tamogatja az effort parametert, nem jelenik meg (a Claude Code elhagyja a mezot).
+A `🧠 xhigh` az elo reasoning-effort szintet mutatja az `effort.level` stdin mezobol — koveti a session kozbeni `/effort` valtasokat, es koltseg szerint szinezett: `max` felkover piros, `xhigh` felkover magenta, `high` sima, `medium`/`low` halvany. Minden profilban latszik, mert a modell tulajdonsaga. Fable 5.1 / Mythos 5.1 modellen a thinking mindig be van kapcsolva, es az effort az egyetlen kar, ami befolyasolja, mennyit dolgozik a modell — ott ezt a jelzot erdemes figyelni. Olyan modellen, ami nem tamogatja az effort parametert, nem jelenik meg (a Claude Code elhagyja a mezot).
 
 ### Prompt cache
 
 A `♻️ 91%` a fo beszelgetes prompt-cache talalati aranyat mutatja a `prompt_cache` stdin mezobol: zold ≥80%, sarga ≥50%, piros alatta. Az arany utani halvany `↻47m` a TTL-t szamolja vissza a `prompt_cache.expires_at` mezobol — ennyi idod van, mielott a kovetkezo keres ujrairja a teljes prefixet. Ha a cache kihult, halvany `♻️ cold` latszik helyette. Csak a `full` profilban, es csak miutan legalabb egy keres tortent.
 
-### PR jelzo
+### Ami szandekosan nem latszik
 
-A `🔀 #1234` a git branch mellett jelenik meg, amig nyitott pull request tartozik hozza (`pr.number`), a `pr.review_state` szerint szinezve: zold `approved`, piros `changes_requested`, halvany `draft`, sima `pending`. GitLab merge requestnel `!` prefix (`🔀 !1234`). Csak a `full` profilban; eltunik, amint a PR merge-elodik vagy lezarul.
-
-### Permission mode jelzo
-
-A Claude Code stdin JSON **nem** tartalmazza a permission modot. A statusline a transcript JSONL utolso `{"type":"permission-mode","permissionMode":"..."}` bejegyzesebol olvassa ki:
-
-- 📋 **PLAN** (sarga) — read-only tervezesi mod (Shift+Tab)
-- 🚀 **AUTO** (kek) — autonom vegrehajtas
-- ✅ **EDIT** (cyan) — auto-accept szerkesztesek
-- ⚠️ **YOLO** (piros) — `bypassPermissions`
-- a `default` mod nem latszik (tiszta bar)
-
-A bar frissul minden asszisztens uzenet utan, permission-mode valtaskor, es a beallitott `refreshInterval` (alap 2 mp) szerint.
+A Claude Code sajat lablece kozvetlenul a statusline alatt mar mutatja a permission modot, a nyitott PR-t / MR-t es a vim insert modot. A 0.6.0-ig ezeket a statusline megismetelte; a 0.7.0 ota minden adat csak egyszer szerepel.
 
 ### Context ablak progress bar
 
-20 karakteres bar (a `minimal` profilban 10), ami szint valt: zold 50% alatt, sarga 50–75%, piros 75% folott. A `(Xk/Yk)` token-szam a `used_percentage × context_window_size`-bol **szarmaztatva**, igy mindig konzisztens a barral.
+20 karakteres bar (a `minimal` profilban 10), ami szint valt: zold 50% alatt, sarga 50–75%, piros 75% folott.
+
+A ket szam mast mer: a `10% (39k/1000k)` nem hiba. A **szazalek** az auto-compact ablakhoz viszonyit (Claude Code 2.1.336+; az aktualis 1M-es modelleken alapbol 400k), tehat azt mutatja, mennyire van a session a tomoritestol. A **token-szam** a `total_input_tokens`, a modell teljes context ablakahoz merve. Ha nem ismert (az elso valasz elott, regi Claude Code-on), kimarad.
 
 ### 1M-context tudatossag (Claude 5 csalad)
 
@@ -939,24 +887,22 @@ A szazalek az **elhasznalt** resz, nem a maradek: `5h:13%` azt jelenti, hogy 13%
 
 ### Worktree es agent jelzok
 
-- `🌳 name` worktree / `--worktree` sessionben.
+- `🌳 name` worktree / `--worktree` sessionben; azonos nevnel a `📁 mappa` helyett (full profil).
 - `🤝 name` az aktiv subagent.
 - `📛 name` egyedi session nev (`--name` / `/rename`).
 - `🎨 name` output style, ha nem `default`.
-- `⌨ NORMAL` / `⌨ INSERT` vim mode eseten.
 
 ## Hogyan mukodik (architektura)
 
-A Claude Code minden statusz-frissiteskor lefuttatja a `statusLine.command`-ot, es egy JSON objektumot pipe-ol a **stdin**-jere. A script kiolvassa ezt, osszegyujt par tovabbi tenyt amit a JSON nem hordoz, es kiir egy (vagy ket) ANSI-szines sort.
+A Claude Code minden statusz-frissiteskor lefuttatja a `statusLine.command`-ot, es egy JSON objektumot pipe-ol a **stdin**-jere. A script kiolvassa ezt, hozzateszi a git branchet, es kiir egy (vagy ket) ANSI-szines sort.
 
 ```
 Claude Code  ── JSON a stdin-en ──▶  statusline.sh
                                           │
    1. data=$(cat)              teljes stdin a $data-ba
    2. egy jq hivas             modell, koltseg, ctx %, meretek, mappak, flagek …
-   3. transcript JSONL         permission mode, API hivasszam
-   4. helyi szamitas           git branch + dirty, idotartam, szinek, bar
-   5. profil/layout szerint    az ANSI sztring(ek) osszeallitasa
+   3. helyi szamitas           git branch + dirty, idotartam, szinek, bar
+   4. profil/layout szerint    az ANSI sztring(ek) osszeallitasa
                                           │
                                           ▼
                                status bar sor(ok) ──▶ a Claude Code rendereli
@@ -964,14 +910,9 @@ Claude Code  ── JSON a stdin-en ──▶  statusline.sh
 
 **Egy `jq` hivas.** Minden stdin mezo egyetlen `jq -r` hivasban jon ki `@sh` idezessel, majd `eval`-lal valtozokba. Az `@sh` minden erteket shell-idez, igy a megbizhatatlan stdin ellenere az `eval` injekcio-biztos.
 
-**Miert olvassa a transcriptet.** A stdin JSON nem teszi kozze a **permission modot**, sem az **API hivasszamot**. A script a transcript JSONL-t (`transcript_path`) olvassa:
+**Nem olvas transcriptet.** A git allapoton kivul minden a stdin-rol jon; a session transcriptjet a script meg sem nyitja, igy annak merete nem szamit.
 
-- utolso `{"type":"permission-mode","permissionMode":"..."}` → permission mode
-- `"type":"assistant"` bejegyzesek szama → API hivasszam
-
-A fast mode, az effort szint, a prompt-cache statisztika es a nyitott PR kozvetlenul a stdin-rol jon (`fast_mode`, `effort.level`, `prompt_cache`, `pr`) — ezekhez nem kell transcript-olvasas.
-
-**Frissitesi triggerek.** A bar ujrarenderel minden asszisztens uzenet utan, permission-mode vagy vim-mode valtaskor, es `refreshInterval` masodpercenkent. Ha kozben ujabb frissites erkezik, a Claude Code megszakitja a meg futo szkriptet. A szkript a transcriptnek csak az uj reszet olvassa: munkamenetenkent egy kis allapotfajl (`$XDG_RUNTIME_DIR/claude-statusline/`) jegyzi meg, meddig jutott. Valtozatlan transcriptnel nincs olvasas; az elso, teljes olvasas darabokban halad, es a vegeig az API-szam es a permission mode nem latszik. A git-allapot konyvtarankent 10 mp-ig (`STATUSLINE_GIT_TTL`) ujrahasznosul.
+**Frissitesi triggerek.** A bar ujrarenderel minden asszisztens uzenet utan, `/compact` utan, a rate limit ablak vagy a prompt cache lejartakor, es `refreshInterval` masodpercenkent. Ha kozben ujabb frissites erkezik, a Claude Code megszakitja a meg futo scriptet. A git allapot konyvtarankent `STATUSLINE_GIT_TTL` (alapbol 10) masodpercig ujrahasznosul a `$XDG_RUNTIME_DIR/claude-statusline/` alatt.
 
 ## Ikonok es logika
 
@@ -980,25 +921,21 @@ A fast mode, az effort szint, a prompt-cache statisztika es a nyitott PR kozvetl
 | 🤖 | Modell neve | `model.display_name` a Claude Code JSON bemenetbol — tier szerint szinezve: Fable/Mythos = arany (frontier), Opus = magenta (premium), Sonnet = kek, Haiku = zold |
 | ⚡FAST | Fast mod aktiv (sarga) | `fast_mode` stdin mezo — csak `true` eseten latszik (Opus 5 / Opus 4.8) |
 | 🧠 szint | Reasoning effort | `effort.level` — `max` felkover piros, `xhigh` felkover magenta, `high` sima, `medium`/`low` halvany; nincs, ha a modellnek nincs effort parametere |
-| 📋 PLAN / 🚀 AUTO / ✅ EDIT / ⚠️ YOLO | Permission mode | Transcript JSONL utolso `{"type":"permission-mode","permissionMode":"..."}` bejegyzese; `default` eseten nincs kijelzes |
 | 🎨 style | Output style | `output_style.name` — csak ha ≠ `default` (standard/full profil) |
 | 🤝 agent | Aktiv subagent | `agent.name` — csak `--agent` sessionben (standard/full profil) |
 | 📛 name | Egyedi session nev | `session_name` — csak `--name` / `/rename` eseten (standard/full profil) |
 | ⚠️ 200k+ / 📚 long-ctx | 200k token folott | `exceeds_200k_tokens` — piros `⚠️ 200k+` ha `context_window_size` ≤ 200k (plafon), cyan `📚 long-ctx` ha > 200k mint az 1M-es Claude 5 modellek (informativ); full profil |
 | $X.XX | Session koltseg | `cost.total_cost_usd` — valos API koltseg (Pro/Max: $0.00) |
 | [████░░] X% | Context ablak hasznalat | `context_window.used_percentage` — 20 karakteres progress bar, szin: 🟢 <50%, 🟡 50-75%, 🔴 >75% |
-| (Xk/Xk) | Tokenek (hasznalt/osszes) | `used_percentage * context_window_size` / `context_window_size` |
+| (Xk/Xk) | Tokenek (hasznalt/osszes) | `context_window.total_input_tokens` / `context_window_size`, k-ra kerekitve; ismeretlen ertek eseten kimarad |
 | ⏱ | Session idotartam | `cost.total_duration_ms` — formatum: Xs, XmXs, vagy XhXm |
-| 📡 N | API hivasok szama | `"type":"assistant"` bejegyzesek szama a transcript JSONL-ben |
+| 📡 N | API hivasok szama | `prompt_cache.requests` — folytatott sessionben nullarol indul; a subagentek keresei nincsenek benne |
 | ♻️ X% ↻ / cold | Prompt cache | `prompt_cache.hit_ratio` × 100 — 🟢 ≥80%, 🟡 ≥50%, 🔴 alatta; halvany `↻` = hatralevo TTL az `expires_at`-bol; halvany `cold`, ha a `prompt_cache.warm` false (full profil) |
 | 📊 5h:X% ↻ 7d:Y% ↻ | Rate limits | `rate_limits.five_hour` / `rate_limits.seven_day` — elhasznalt arany, csak Pro/Max, ertekenkent szinezve: 🟡 ≥60%, 🔴 ≥80%, 🔴✨ villogo ≥95%; halvany `↻` = ido a `resets_at`-ig (full profil) |
 | +X/-Y | Sorok valtozasa | `cost.total_lines_added` / `cost.total_lines_removed` — zold/piros |
 | 🌿 | Git branch | `git branch --show-current`, `*` = nem commitolt valtozasok |
-| 🔀 #N / !N | Nyitott PR / MR | `pr.number` (+ `pr.kind` = `mr` → `!`), a `pr.review_state` szerint szinezve: 🟢 approved, 🔴 changes_requested, halvany draft (full profil) |
 | 📁 | Projekt mappa | `basename` a `workspace.current_dir`-bol |
 | 🌳 | Git worktree | `worktree.name` vagy `workspace.git_worktree` (full profil) |
-| ⌨ | Vim mode | `vim.mode` — `NORMAL` / `INSERT` (full profil) |
-| ⚙ vX.Y.Z | Claude Code verzio | `version` a JSON bemenetbol — halvany szurke (full profil) |
 | │ | Elvalaszto | Vizualis hatarolo a szekciok kozott |
 
 ## Testreszabas
@@ -1021,7 +958,7 @@ A script hordozza a sajat verziojat, es stdin nelkul is valaszol — hasznos, ha
 
 ```bash
 ~/.claude/statusline.sh --version
-# claude-code-statusline v0.4.0
+# claude-code-statusline v0.7.0
 ```
 
 Vesd ossze a repo `statusline.sh`-javal (vagy a Changeloggal), hogy lasd, elavult-e egy kitelepitett peldany.
@@ -1031,7 +968,7 @@ Vesd ossze a repo `statusline.sh`-javal (vagy a Changeloggal), hogy lasd, elavul
 A script egyetlen JSON objektumot olvas stdin-en, igy kozvetlenul etethetsz minta-bemenetet:
 
 ```bash
-echo '{"model":{"display_name":"Fable 5.1","id":"claude-fable-5-1"},"effort":{"level":"xhigh"},"fast_mode":false,"prompt_cache":{"warm":true,"hit_ratio":0.91,"requests":14},"pr":{"number":42,"review_state":"approved"},"context_window":{"used_percentage":25,"context_window_size":1000000},"exceeds_200k_tokens":true,"cost":{"total_cost_usd":1.2},"workspace":{"current_dir":"'"$PWD"'"}}' \
+echo '{"model":{"display_name":"Fable 5.1","id":"claude-fable-5-1"},"effort":{"level":"xhigh"},"fast_mode":false,"prompt_cache":{"warm":true,"hit_ratio":0.91,"requests":14},"context_window":{"used_percentage":60,"total_input_tokens":240000,"context_window_size":1000000},"exceeds_200k_tokens":true,"cost":{"total_cost_usd":1.2},"workspace":{"current_dir":"'"$PWD"'"}}' \
   | STATUSLINE_LAYOUT=2 STATUSLINE_PROFILE=full ./statusline.sh
 ```
 
@@ -1047,7 +984,7 @@ cat ~/.claude/debug_status.json | jq .
 
 ### Kodszerkezet (`statusline.sh`)
 
-A script jol kommentezett szekciokra van bontva: egy `jq` kinyero blokk, majd funkcio-blokkok (modell tier szin, context window, idotartam, transcript adat, sorok, git), profil-gateelt extrak, vegul az output-osszeallito blokk harom aggal (`minimal`, ketsoros, egysoros).
+A script jol kommentezett szekciokra van bontva: egy `jq` kinyero blokk, majd funkcio-blokkok (modell tier szin, context window, idotartam, API hivasok, sorok, git), profil-gateelt extrak, vegul az output-osszeallito blokk harom aggal (`minimal`, ketsoros, egysoros).
 
 ### Uj szegmens hozzaadasa
 
@@ -1076,9 +1013,11 @@ Tartsd a valtoztatasokat lehetoleg POSIX-baratnak, futtasd a `bash -n statusline
 
 **Hogyan rejtsek el egy szegmenst?** — Valts kisebb profilra (`minimal`/`standard`), vagy szerkeszd az output-osszeallito blokkot a `statusline.sh`-ban.
 
-**Lassitja a Claude Code-ot?** — Nincs erezheto hatas. Minden futas par `grep`/`git` hivas. `refreshInterval: 2` eseten kb. 2 mp-enkent fut.
+**Lassitja a Claude Code-ot?** — Nincs erezheto hatas. Minden futas egy `jq` hivas es egy gyorsitotarazott git lekerdezes, kb. 15 ms.
 
-**A permission mode keslekedik Shift+Tab utan** — Add hozza a `"refreshInterval": 2`-t a confighoz (az ajanlott telepito ezt teszi). Lasd Hibaelharitas.
+**Hova tunt a permission mode, a PR, a vim mode es a verzio?** — A 0.7.0-ban kikerultek. Az elso harmat a Claude Code sajat lablece mutatja, a verzio statikus adat (`claude --version`).
+
+**Miert lett kisebb a `📡` szam?** — A 0.6.0-ig a transcript sorait szamolta, es egy valasz tobb sorban tarolodik. Most a Claude Code altal jelentett API keresek szama, ami folytatott sessionben nullarol indul.
 
 ## Hibaelharitas
 
@@ -1102,12 +1041,7 @@ Tartsd a valtoztatasokat lehetoleg POSIX-baratnak, futtasd a `bash -n statusline
 ### A fast mode nem detektalodik
 - A `/fast` csak Opus 5-on es Opus 4.8-on letezik — Fable, Mythos, Sonnet es Haiku modellen a jelzo szandekosan soha nem jelenik meg
 - A jelzo a `fast_mode` stdin mezot olvassa; regi Claude Code-on, ahol ez nincs, futtass `DEBUG=1 claude`-ot es nezd meg a `~/.claude/debug_status.json`-t
-- A bar a kovetkezo frissitesi tickre (`refreshInterval`) renderel ujra, valtas utan varj par masodpercet
-
-### A permission mode nem frissul Shift+Tab utan
-- A Claude Code csak uj asszisztens uzenet, permission-mode valtozas, vagy vim-mode valtas utan futtatja a statusline-t
-- Adj hozza `"refreshInterval": 2` mezot a `statusLine` configodhoz, igy 2 masodpercenkent frissul (az ajanlott telepito ezt teszi)
-- Ha meg igy is beragad, ellenorizd, hogy a `transcript_path` olvashato fajlra mutat (`DEBUG=1 claude`)
+- A bar a kovetkezo uzenetnel vagy frissitesi tickre (`refreshInterval`) renderel ujra, igy a jelzo valtas utan akar 30 masodpercet is keshet
 
 ## Eltavolitas
 

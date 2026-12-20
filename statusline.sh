@@ -3,30 +3,27 @@
 # Claude Code Statusline - Informative status bar for Claude Code CLI
 # https://github.com/kalmarr/claude-code-statusline
 #
-# Shows: Model, Effort Level, Permission Mode, Cost, Context Window, Duration,
-#        API Calls, Fast Mode, Prompt Cache, Rate Limits (with reset countdown),
-#        PR, Lines Changed, Git Branch, Project Folder, and more.
+# Shows: Model, Effort Level, Cost, Context Window, Duration, API Calls, Fast Mode,
+#        Prompt Cache, Rate Limits (with reset countdown), Lines Changed,
+#        Git Branch, Project Folder, and more.
+# Leaves out what Claude Code's own footer shows: permission mode, PR, vim mode.
 #
 # Config via env vars:
 #   DEBUG=1                       Save raw JSON input to ~/.claude/debug_status.json
-#   STATUSLINE_PROFILE=minimal    Only effort + permission mode + base fields
+#   STATUSLINE_PROFILE=minimal    Only effort + base fields
 #   STATUSLINE_PROFILE=standard   + output_style, agent, session_name
-#   STATUSLINE_PROFILE=full       + rate_limits, worktree, vim, exceeds_200k,
-#                                   prompt_cache, pr (default)
+#   STATUSLINE_PROFILE=full       + rate_limits, worktree, exceeds_200k,
+#                                   prompt_cache (default)
 #   STATUSLINE_LAYOUT=1           Single line (default)
 #   STATUSLINE_LAYOUT=2           Two lines: identity row + metrics row
 #   STATUSLINE_GIT_TTL=10         Seconds to reuse the branch/dirty flag per directory (0 = off)
-#   STATUSLINE_FULLSCAN_MIN_INTERVAL=300
-#                                 Minimum seconds between transcript scans that keep failing
-#   STATUSLINE_FULLSCAN_MAX_MB=100
-#                                 Largest transcript scanned from zero in the fallback state dir
 #
 # CLI: statusline.sh --version    Print the deployed script version and exit
 
 # Force C locale for consistent number formatting
 export LC_ALL=C
 
-STATUSLINE_VERSION="0.6.0"
+STATUSLINE_VERSION="0.7.0"
 
 # --version: print version and exit — must run before reading stdin,
 # so it works from a plain shell without piped input.
@@ -51,21 +48,18 @@ data=$(cat)
 eval "$(echo "$data" | jq -r '
   @sh "model=\(.model.display_name // "?")",
   @sh "model_id=\(.model.id // "")",
-  @sh "cc_version=\(.version // "")",
   @sh "cost=\(.cost.total_cost_usd // 0)",
   @sh "duration_ms=\(.cost.total_duration_ms // 0)",
   @sh "lines_added=\(.cost.total_lines_added // 0)",
   @sh "lines_removed=\(.cost.total_lines_removed // 0)",
   @sh "ctx_pct=\(.context_window.used_percentage // 0 | floor)",
+  @sh "ctx_tokens=\(.context_window.total_input_tokens // 0 | floor)",
   @sh "ctx_size=\(.context_window.context_window_size // 200000)",
   @sh "cwd=\(.workspace.current_dir // "")",
-  @sh "transcript=\(.transcript_path // "")",
-  @sh "session_id=\(.session_id // "")",
   @sh "output_style=\(.output_style.name // "default")",
   @sh "agent_name=\(.agent.name // "")",
   @sh "session_name=\(.session_name // "")",
   @sh "worktree_name=\(.worktree.name // .workspace.git_worktree // "")",
-  @sh "vim_mode=\(.vim.mode // "")",
   @sh "exceeds_200k=\(.exceeds_200k_tokens // false)",
   @sh "rate_5h=\(.rate_limits.five_hour.used_percentage // "")",
   @sh "rate_7d=\(.rate_limits.seven_day.used_percentage // "")",
@@ -76,10 +70,7 @@ eval "$(echo "$data" | jq -r '
   @sh "cache_warm=\(.prompt_cache.warm // "")",
   @sh "cache_hit=\(if .prompt_cache.hit_ratio == null then "" else (.prompt_cache.hit_ratio * 100 | round) end)",
   @sh "cache_req=\(.prompt_cache.requests // 0)",
-  @sh "cache_expires=\(.prompt_cache.expires_at // "")",
-  @sh "pr_number=\(.pr.number // "")",
-  @sh "pr_state=\(.pr.review_state // "")",
-  @sh "pr_kind=\(.pr.kind // "")"
+  @sh "cache_expires=\(.prompt_cache.expires_at // "")"
 ')"
 
 # === MODEL TIER COLOR ===
@@ -154,14 +145,12 @@ for ((i=0; i<filled; i++)); do bar+="█"; done
 for ((i=0; i<empty; i++)); do bar+="░"; done
 bar+="]\033[0m"
 
-# Format token counts. In minimal profile we drop the "(Xk/Xk)" detail for compactness.
-if [ "$STATUSLINE_PROFILE" = "minimal" ]; then
-    tokens_info=$(printf "%b %d%%" "$bar" "$ctx_pct")
-else
-    ctx_used=$((ctx_pct * ctx_size / 100))
-    ctx_used_k=$((ctx_used / 1000))
-    ctx_size_k=$((ctx_size / 1000))
-    tokens_info=$(printf "%b %d%% (%dk/%dk)" "$bar" "$ctx_pct" "$ctx_used_k" "$ctx_size_k")
+# The percentage is relative to the auto-compact window (Claude Code 2.1.336+), the
+# "(Xk/Yk)" detail to the full context window, so neither can be derived from the
+# other. No detail in the minimal profile, or while the token count is unknown.
+tokens_info=$(printf "%b %d%%" "$bar" "$ctx_pct")
+if [ "$STATUSLINE_PROFILE" != "minimal" ] && [ "${ctx_tokens:-0}" -gt 0 ]; then
+    tokens_info+=" ($(((ctx_tokens + 500) / 1000))k/$((ctx_size / 1000))k)"
 fi
 
 # === SESSION DURATION ===
@@ -180,15 +169,11 @@ else
 fi
 
 # === STATE DIRECTORY ===
-# Small per-session and per-directory cache files, so that a refresh costs the
-# same whether the transcript is 5 MB or 500 MB. Holds counters and offsets
-# only, never transcript content. Preferred location is the per-user tmpfs.
+# Holds the per-directory git cache. Preferred location is the per-user tmpfs.
 printf -v now_ts '%(%s)T' -1 2>/dev/null
 [ -z "$now_ts" ] && now_ts=$(date +%s)
 uint_or() { case "$1" in ''|*[!0-9]*) REPLY=$2 ;; *) REPLY=$1 ;; esac; }
-uint_or "${STATUSLINE_GIT_TTL:-}" 10;                 git_ttl=$REPLY
-uint_or "${STATUSLINE_FULLSCAN_MIN_INTERVAL:-}" 300;  scan_interval=$REPLY
-uint_or "${STATUSLINE_FULLSCAN_MAX_MB:-}" 100;        scan_max=$((REPLY * 1048576))
+uint_or "${STATUSLINE_GIT_TTL:-}" 10; git_ttl=$REPLY
 
 # Accept only a real directory we own: the fallback lives in world-writable /tmp.
 usable_dir() {
@@ -197,14 +182,9 @@ usable_dir() {
     { : > "$1/.probe"; } 2>/dev/null
 }
 state_dir=""
-state_fallback=0
 state_tmp="${STATUSLINE_TMPDIR:-/tmp}/claude-statusline-${UID}"
-if [ -n "${XDG_RUNTIME_DIR:-}" ]; then
-    if usable_dir "$XDG_RUNTIME_DIR/claude-statusline"; then
-        state_dir="$XDG_RUNTIME_DIR/claude-statusline"
-    elif usable_dir "$state_tmp"; then
-        state_dir="$state_tmp"; state_fallback=1
-    fi
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && usable_dir "$XDG_RUNTIME_DIR/claude-statusline"; then
+    state_dir="$XDG_RUNTIME_DIR/claude-statusline"
 elif usable_dir "$state_tmp"; then
     state_dir="$state_tmp"
 fi
@@ -225,212 +205,24 @@ try_lock() {
     flock "${@:2}" 9 2>/dev/null
 }
 
-# Drop the state of ended sessions: at most hourly, own files only, 24h idle.
+# At most hourly, own files only: drop git entries idle for 24h, and the
+# per-session files (s-*, m-*) that v0.6.0 left behind, whatever their age.
 cleanup_state() {
     local last=""
     { read -r last < "$state_dir/.cleanup"; } 2>/dev/null
     uint_or "$last" 0
     [ $((now_ts - REPLY)) -lt 3600 ] && return
     write_state "$state_dir/.cleanup" "$now_ts" || return
-    find "$state_dir" -maxdepth 1 -type f \( -name 's-*' -o -name 'm-*' -o -name 'g-*' \) \
-        -mmin +1440 -delete >/dev/null 2>&1
+    find "$state_dir" -maxdepth 1 -type f \
+        \( -name 's-*' -o -name 'm-*' -o -name 'g-*' -mmin +1440 \) -delete >/dev/null 2>&1
 }
 [ -n "$state_dir" ] && cleanup_state
 
-# === TRANSCRIPT DATA (API calls + Permission mode) ===
-# Both values come from the transcript, read incrementally: the state records
-# how far it has been read, and only the bytes appended since are scanned.
-#   offset      end of the last complete line already counted
-#   size        file size at that scan; same size and inode = nothing to read
-#   tail_*      contribution of an unterminated last line, shown but not counted
-#               into api_count, so the finished line is counted exactly once
-#   complete    0 while the first scan is still under way
-# Modes: "." = none seen, "-" = present but not displayable.
-SCAN_CHUNK=$((32 * 1048576))
-SCAN_AWK='
-function mode_of(line,   c, p, q, v, m) {
-    while ((p = index(line, K)) > 0) {
-        line = substr(line, p + length(K)); q = index(line, "\"")
-        v = q ? substr(line, 1, q - 1) : line
-        if (v != "") { c++; m = v }
-        line = q ? substr(line, q) : ""
-    }
-    return (c == 1 && m ~ /^[A-Za-z]+$/) ? m : "-"
-}
-BEGIN { A = "\"type\":\"assistant\""; K = "\"permissionMode\":\""; mode = "."; lm = "." }
-{
-    n += la; if (lm != ".") mode = lm
-    len = length($0); bytes += len + 1; la = 0; lm = "."
-    if (NR <= skip) next
-    if (count && index($0, A)) la = 1
-    if (index($0, K)) lm = mode_of($0)
-}
-END { print bytes + 0, n + 0, mode, len + 0, la + 0, lm }'
-
-st_reset() {
-    s_transcript=$transcript; s_inode=$inode; s_offset=0; s_size=0; s_api=0; s_mode=.
-    s_tail_api=0; s_tail_mode=.; s_complete=0; s_tries=0; s_scan_at=0; s_checked=0
-}
-st_load() {
-    local k v version=""
-    st_reset; s_inode=""
-    [ -f "$state_file" ] || return 1
-    while IFS='=' read -r k v; do
-        case "$k" in
-            v) version=$v ;;              transcript) s_transcript=$v ;;
-            inode) s_inode=$v ;;          offset) s_offset=$v ;;
-            size) s_size=$v ;;            api_count) s_api=$v ;;
-            perm_mode) s_mode=$v ;;       tail_count) s_tail_api=$v ;;
-            tail_mode) s_tail_mode=$v ;;  complete) s_complete=$v ;;
-            tries) s_tries=$v ;;          scan_at) s_scan_at=$v ;;
-            checked_at) s_checked=$v ;;
-        esac
-    done 2>/dev/null < "$state_file"
-    case "$version$s_inode$s_offset$s_size$s_api$s_tail_api$s_complete$s_tries$s_scan_at$s_checked" in
-        *[!0-9]*) version="" ;;
-    esac
-    [ "$version" = 1 ] && [ "$s_transcript" = "$transcript" ] && return 0
-    st_reset; s_inode=""
-    return 1
-}
-st_save() {
-    s_checked=$now_ts
-    write_state "$state_file" "v=1
-transcript=$s_transcript
-inode=$s_inode
-offset=$s_offset
-size=$s_size
-api_count=$s_api
-perm_mode=$s_mode
-tail_count=$s_tail_api
-tail_mode=$s_tail_mode
-complete=$s_complete
-tries=$s_tries
-scan_at=$s_scan_at
-checked_at=$s_checked"
-}
-st_show() {
-    [ "$s_complete" = 1 ] || return
-    api_count=$((s_api + s_tail_api))
-    perm_mode=$s_mode
-    [ "$s_tail_mode" != . ] && perm_mode=$s_tail_mode
-}
-
-# scan_range LENGTH [SKIP]: scan LENGTH bytes from s_offset and advance it to
-# the last line boundary. Fails, changing nothing, if the bytes do not add up.
-scan_range() {
-    local bytes n mode len la lm
-    read -r bytes n mode len la lm < <(
-        exec 9>&-
-        tail -c "+$((s_offset + 1))" "$transcript" 2>/dev/null | head -c "$1" 2>/dev/null |
-            awk -v count="$want_count" -v skip="${2:-0}" "$SCAN_AWK" 2>/dev/null)
-    case "$bytes$n$len$la" in ''|*[!0-9]*) return 1 ;; esac
-    s_api=$((s_api + n))
-    [ "$mode" != . ] && s_mode=$mode
-    if [ "$bytes" -eq "$1" ]; then               # ends with a newline
-        s_offset=$((s_offset + $1)); s_api=$((s_api + la))
-        [ "$lm" != . ] && s_mode=$lm
-        s_tail_api=0; s_tail_mode=.
-    elif [ "$bytes" -eq $(($1 + 1)) ]; then      # unterminated last line
-        s_offset=$((s_offset + $1 - len)); s_tail_api=$la; s_tail_mode=$lm
-    else
-        return 1
-    fi
-}
-
-transcript_stats() {
-    local size inode id key prefix=s state_file want_count=1 chunk len start end
-    id=$(stat -c '%s %i' "$transcript" 2>/dev/null || stat -f '%z %i' "$transcript" 2>/dev/null ||
-         wc -c < "$transcript" 2>/dev/null)
-    read -r size inode <<< "$id"
-    inode=${inode:-0}
-    case "$size$inode" in ''|*[!0-9]*) return ;; esac
-    # Nowhere to remember anything: skip these two segments rather than re-read
-    # the whole transcript on every refresh.
-    [ -n "$state_dir" ] || return
-
-    # The minimal profile shows the mode but not the count, and the latest mode
-    # is normally near the end of the file: no need to read all of it.
-    [ "$STATUSLINE_PROFILE" = "minimal" ] && { want_count=0; prefix=m; }
-    key=$session_id
-    case "$key" in ''|*[!A-Za-z0-9_-]*) key=$(printf '%s' "$transcript" | cksum); key="p${key// /-}" ;; esac
-    state_file="$state_dir/$prefix-$key"
-
-    st_load
-    if [ "$s_complete" = 1 ] && [ "$s_size" = "$size" ] && [ "$s_inode" = "$inode" ]; then
-        st_show
-        # Keep an idle but open session out of reach of the 24h cleanup.
-        [ $((now_ts - s_checked)) -ge 3600 ] && st_save
-        return
-    fi
-    if ! try_lock "$state_file.lock" -n; then st_show; return; fi
-    st_load     # another refresh may have just finished
-
-    # Replaced or truncated file: everything stored is void.
-    if [ "$s_inode" != "$inode" ] || [ "$size" -lt "$s_offset" ]; then st_reset; fi
-
-    if [ "$s_offset" -eq 0 ] && [ "$s_complete" != 1 ]; then
-        # Scanning from zero. The attempt is recorded before reading, so a
-        # persistent failure cannot turn into a full read on every refresh. A
-        # few retries are allowed: Claude Code cancels a running statusline
-        # whenever a newer update arrives.
-        [ "$state_fallback" = 1 ] && [ "$size" -gt "$scan_max" ] && return
-        [ $((now_ts - s_scan_at)) -ge "$scan_interval" ] && s_tries=0
-        [ "$s_tries" -ge 3 ] && return
-        [ "$s_tries" -eq 0 ] && s_scan_at=$now_ts
-        s_tries=$((s_tries + 1)); s_api=0; s_mode=.; s_tail_api=0; s_tail_mode=.
-        st_save || return
-        if [ "$want_count" = 0 ] && [ "$size" -gt 8388608 ]; then
-            s_offset=$((size - 8388608))
-            if scan_range 8388608 1 && { [ "$s_mode" != . ] || [ "$s_tail_mode" != . ]; }; then
-                s_complete=1
-            else
-                s_offset=0; s_mode=.; s_tail_mode=.
-            fi
-        fi
-    fi
-
-    # Progress is saved after every chunk, so a cancelled scan resumes where it
-    # stopped. The first total is shown only once the end has been reached.
-    chunk=$SCAN_CHUNK
-    end=0
-    [ "$s_complete" = 1 ] && [ "$s_size" = 0 ] && [ "$s_offset" -gt 0 ] && end=$size
-    [ "$end" -lt "$size" ] && { s_tail_api=0; s_tail_mode=.; }
-    while [ "$end" -lt "$size" ]; do
-        start=$s_offset
-        len=$((size - start)); [ "$len" -gt "$chunk" ] && len=$chunk
-        [ "$len" -eq 0 ] && break
-        scan_range "$len" || return
-        end=$((start + len))
-        [ "$end" -ge "$size" ] && break
-        s_tail_api=0; s_tail_mode=.
-        if [ "$s_offset" -eq "$start" ]; then chunk=$((chunk * 2)); continue; fi   # line longer than a chunk
-        st_save || return
-    done
-    s_complete=1; s_size=$size
-    st_save
-    st_show
-}
-
+# === API CALLS ===
+# Requests of the main conversation, as counted by Claude Code since the session
+# was started or resumed. Absent before the first response.
 api_info=""
-perm_info=""
-api_count=0
-perm_mode=""
-if [ -f "$transcript" ]; then
-    transcript_stats
-    [ "$api_count" -gt 0 ] && api_info="📡 ${api_count}"
-
-    # Permission mode: stdin JSON doesn't carry it, so use the last change
-    # logged in the transcript. Claude Code logs both "plan" entries and the
-    # subsequent "auto" entry after ExitPlanMode, so the last one is current.
-    case "$perm_mode" in
-        plan)              perm_info="\033[33m📋 PLAN\033[0m" ;;
-        auto)              perm_info="\033[34m🚀 AUTO\033[0m" ;;
-        acceptEdits)       perm_info="\033[36m✅ EDIT\033[0m" ;;
-        bypassPermissions) perm_info="\033[31m⚠️  YOLO\033[0m" ;;
-        *)                 perm_info="" ;;  # default / unknown → silent
-    esac
-fi
+[ "${cache_req:-0}" -gt 0 ] && api_info="📡 ${cache_req}"
 
 # === LINES ADDED/REMOVED ===
 lines_added=${lines_added:-0}
@@ -492,12 +284,10 @@ style_info=""
 agent_info=""
 sess_info=""
 wt_info=""
-vim_info=""
+folder_info="📁 ${project_dir}"
 warn_info=""
 rate_info=""
-ccv_info=""
 cache_info=""
-pr_info=""
 
 # Rate-limit % coloring. The value is the share *used*, so the thresholds run
 # upward: ≥95 (under 5% of the quota left) blinking bold red — the one state
@@ -539,8 +329,11 @@ if [ "$STATUSLINE_PROFILE" = "standard" ] || [ "$STATUSLINE_PROFILE" = "full" ];
 fi
 
 if [ "$STATUSLINE_PROFILE" = "full" ]; then
-    [ -n "$worktree_name" ] && wt_info="🌳 ${worktree_name}"
-    [ -n "$vim_mode" ]      && vim_info="⌨ ${vim_mode}"
+    # A worktree directory usually carries the worktree's name: show it once.
+    if [ -n "$worktree_name" ]; then
+        wt_info="🌳 ${worktree_name}"
+        [ "$worktree_name" = "$project_dir" ] && { folder_info=$wt_info; wt_info=""; }
+    fi
     # On 1M-context models (Fable 5, Opus 5/4.x, Sonnet 5/4.6) crossing 200k is
     # routine, not an alarm — cyan info badge. Haiku 4.5 (200k) hits the real ceiling.
     if [ "$exceeds_200k" = "true" ]; then
@@ -558,9 +351,6 @@ if [ "$STATUSLINE_PROFILE" = "full" ]; then
     [ -n "$rate_7d" ] && rl_parts="${rl_parts:+$rl_parts }7d:$(rl_pct "$(printf '%.0f' "$rate_7d")")$(until_str "$rate_7d_reset")"
     [ -n "$rl_parts" ] && rate_info="📊 ${rl_parts}"
 
-    # Claude Code version — dim gray so it doesn't compete for attention
-    [ -n "$cc_version" ] && ccv_info="\033[90m⚙ v${cc_version}\033[0m"
-
     # Prompt cache: hit ratio of the main conversation. "cold" when the cache
     # has expired (1h TTL) — the next request will re-write the whole prefix.
     if [ -n "$cache_hit" ] && [ "${cache_req:-0}" -gt 0 ]; then
@@ -571,48 +361,30 @@ if [ "$STATUSLINE_PROFILE" = "full" ]; then
             cache_info="\033[90m♻️ cold\033[0m"
         fi
     fi
-
-    # Open PR / MR on the current branch, colored by review state.
-    # GitLab merge requests use the "!" prefix, GitHub PRs "#".
-    if [ -n "$pr_number" ]; then
-        pr_prefix="#"
-        [ "$pr_kind" = "mr" ] && pr_prefix="!"
-        case "$pr_state" in
-            approved)          pr_info="\033[32m🔀 ${pr_prefix}${pr_number}\033[0m" ;;  # green
-            changes_requested) pr_info="\033[31m🔀 ${pr_prefix}${pr_number}\033[0m" ;;  # red
-            draft)             pr_info="\033[90m🔀 ${pr_prefix}${pr_number}\033[0m" ;;  # dim
-            *)                 pr_info="🔀 ${pr_prefix}${pr_number}"                ;;  # pending / unknown
-        esac
-    fi
 fi
 
 # === OUTPUT ===
 
 if [ "$STATUSLINE_PROFILE" = "minimal" ]; then
-    # Compact single line: model + effort + permission mode + cost + bar% + duration + git + folder.
+    # Compact single line: model + effort + cost + bar% + duration + git + folder.
     # Drop speed (FAST), API count, line diff, and token detail for space.
     # LAYOUT=2 is ignored here — minimal is always one line by design.
     output="🤖 ${model_colored}"
     [ -n "$effort_info" ] && output="${output} ${effort_info}"
-    [ -n "$perm_info" ]   && output="${output} ${perm_info}"
     output="${output} │ ${cost_formatted} │ ${tokens_info} │ ${duration_str}"
-    output="${output} │ 🌿 ${git_info} │ 📁 ${project_dir}"
+    output="${output} │ 🌿 ${git_info} │ ${folder_info}"
     printf "%b" "$output"
 elif [ "$STATUSLINE_LAYOUT" = "2" ]; then
     # Two-line layout — identity on row 1, metrics on row 2.
     row1="🤖 ${model_colored}"
     [ -n "$speed_info" ]  && row1="${row1} ${speed_info}"
     [ -n "$effort_info" ] && row1="${row1} ${effort_info}"
-    [ -n "$perm_info" ]   && row1="${row1} ${perm_info}"
     [ -n "$style_info" ]  && row1="${row1} │ ${style_info}"
     [ -n "$agent_info" ]  && row1="${row1} │ ${agent_info}"
     [ -n "$sess_info" ]   && row1="${row1} │ ${sess_info}"
     row1="${row1} │ 🌿 ${git_info}"
-    [ -n "$pr_info" ]     && row1="${row1} ${pr_info}"
-    row1="${row1} │ 📁 ${project_dir}"
+    row1="${row1} │ ${folder_info}"
     [ -n "$wt_info" ]     && row1="${row1} │ ${wt_info}"
-    [ -n "$vim_info" ]    && row1="${row1} │ ${vim_info}"
-    [ -n "$ccv_info" ]    && row1="${row1} │ ${ccv_info}"
 
     row2="${cost_formatted} │ ${tokens_info} │ ${duration_str}"
     [ -n "$api_info" ]    && row2="${row2} │ ${api_info}"
@@ -627,7 +399,6 @@ else
     output="🤖 ${model_colored}"
     [ -n "$speed_info" ]  && output="${output} ${speed_info}"
     [ -n "$effort_info" ] && output="${output} ${effort_info}"
-    [ -n "$perm_info" ]   && output="${output} ${perm_info}"
     [ -n "$style_info" ]  && output="${output} │ ${style_info}"
     [ -n "$agent_info" ]  && output="${output} │ ${agent_info}"
     [ -n "$sess_info" ]   && output="${output} │ ${sess_info}"
@@ -640,12 +411,9 @@ else
     [ -n "$rate_info" ]   && output="${output} │ ${rate_info}"
 
     output="${output} │ ${lines_info} │ 🌿 ${git_info}"
-    [ -n "$pr_info" ]     && output="${output} ${pr_info}"
-    output="${output} │ 📁 ${project_dir}"
+    output="${output} │ ${folder_info}"
 
     [ -n "$wt_info" ]  && output="${output} │ ${wt_info}"
-    [ -n "$vim_info" ] && output="${output} │ ${vim_info}"
-    [ -n "$ccv_info" ] && output="${output} │ ${ccv_info}"
 
     printf "%b" "$output"
 fi

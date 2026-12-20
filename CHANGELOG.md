@@ -3,6 +3,36 @@
 All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.0]
+
+Every piece of information appears only once: what Claude Code's own footer
+shows is gone from the statusline. The session transcript is no longer read.
+
+### Removed
+- **Permission mode** (`📋 PLAN` / `🚀 AUTO` / `✅ EDIT` / `⚠️ YOLO`), **PR badge**
+  (`🔀 #123`) and **vim mode** (`⌨ NORMAL`) — shown by the built-in footer.
+- **Claude Code version** (`⚙ vX.Y.Z`) — static information.
+- All transcript reading, its per-session state files, and the
+  `STATUSLINE_FULLSCAN_MIN_INTERVAL` / `STATUSLINE_FULLSCAN_MAX_MB` variables.
+  State files left behind by 0.6.0 are cleaned up.
+
+### Changed
+- **Behavior change: `📡` is now `prompt_cache.requests`**, the number of API
+  requests of the main conversation. The old value counted transcript lines and
+  was several times too high. It restarts from zero when a session is resumed,
+  and is absent before the first response and on Claude Code older than 2.1.251.
+- **Folder and worktree**: when both have the same name, only `🌳 name` is shown
+  (full profile).
+- Recommended `refreshInterval` raised from 2 to 30 seconds, also in
+  `install.sh`: only the countdowns and the git branch of an idle session
+  depend on it.
+
+### Fixed
+- **Context token count** comes from `context_window.total_input_tokens`. It was
+  derived from the percentage, which since Claude Code 2.1.336 is relative to the
+  auto-compact window: 39k tokens were shown as 100k. The count is omitted
+  while it is unknown.
+
 ## [0.6.0]
 
 The statusline no longer re-reads the whole transcript on every refresh. With a
